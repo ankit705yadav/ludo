@@ -2,7 +2,7 @@
 
 ## What I want
 
-A native Android Ludo game that 2 to 4 friends anywhere on the internet play together, each on their own phone. No accounts, no backend, nothing for me to host. It is the sibling of my carrom game at `/home/ankit705yadav/Projects/carrom`, which already does this for two players, and I want it built the same way: same stack, same module layout, same habit of proving things with tests.
+A native Android Ludo game that 2 to 4 friends anywhere on the internet play together, each on their own phone. No accounts, no backend, nothing for me to host. It is the sibling of my carrom game at `../carrom`, which already does this for two players, and I want it built the same way: same stack, same module layout, same habit of proving things with tests.
 
 This folder is empty apart from this brief. It is a native Android project in Kotlin. Nothing here is a web app, so ignore any suggestion to scaffold or deploy one.
 
@@ -112,7 +112,7 @@ The test bot exists for tests, the terminal player and the debug self-play only.
 
 ## This machine
 
-- JDK: `export JAVA_HOME=/home/ankit705yadav/.local/share/mise/installs/java/temurin-25` before `./gradlew`. The default Java here is 27, which is newer than Gradle is tested against.
+- JDK: `export JAVA_HOME=<path to JDK 25>` before `./gradlew`. The default Java here is 27, which is newer than Gradle is tested against.
 - Android SDK at `~/Android/Sdk`, adb at `~/Android/Sdk/platform-tools/adb`.
 - Emulator: my AVD is `QV_Pixel_API36`. If it is not already running, start it with `-read-only -no-snapshot -no-boot-anim -gpu host` so my AVD is not changed. Read-only means installed apps are gone after a restart, so reinstall the debug APK each time.
 - Memory is tight with the emulator and Gradle both up. Run `./gradlew --stop` after builds. Two temurin-17 Java processes are mine; leave them alone.

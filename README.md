@@ -10,14 +10,9 @@ nothing to host.
 
 ## Install
 
-After a build (see below) the app is at
-`app/build/outputs/apk/debug/app-debug.apk`, or, once you have made a signing
-key, at `app/build/outputs/apk/release/app-release.apk`. Copy it to a phone and
-open it, or with the phone attached:
-
-```
-adb install app/build/outputs/apk/debug/app-debug.apk
-```
+On each phone, open the
+[latest release](https://github.com/ankit705yadav/ludo/releases/latest),
+download the APK and open it.
 
 Android will ask you to allow installing from that source the first time.
 It needs Android 8.0 or newer.
