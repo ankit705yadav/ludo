@@ -21,7 +21,7 @@ PKG=app.ludo.p2p
 BUILD=${BUILD:-debug}
 OUT=${1:?where to put the pictures}; shift
 STATES=("$@")
-[ $# -gt 0 ] || STATES=(home count name join howto lobbyhost lobbyguest pass2 pass4 mid myroll theirs two crowd safe capture nearly names away faces bubble notes chat win joining refused dicefail ask
+[ $# -gt 0 ] || STATES=(home count name join howto lobbyhost lobbyguest pass2 pass4 mid myroll theirs two crowd safe capture nearly names away faces bubble notes chat win joining refused dicefail ask update updating updatefail
     mid@small pass4@small mid@text130 names@text200 mid@tablet home@small home@tablet howto@text130 lobbyhost@small)
 SERIAL=${SERIAL:-$(timeout 10 "$ADB_BIN" devices | awk 'NR>1 && $2=="device" {print $1}' | head -1)}
 [ -n "$SERIAL" ] || { echo "no device attached"; exit 2; }

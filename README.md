@@ -81,6 +81,21 @@ Phones need versions of the app that play by the same rules, which is any from
 0.5.0 on the phone that made the game, and an older app shows only that there
 was one.
 
+### New versions
+
+Once a day, when you open it, the app asks GitHub whether there is a newer
+release, and says so on the first screen. **Update** fetches it, checks it
+against the checksum GitHub gives, and hands it to Android, which asks you before
+installing and refuses anything not signed with the same key. The first time,
+Android also wants you to allow Ludo to install apps. **Later** hides that
+version for good.
+
+Nothing about you or your games is sent, though GitHub sees the address the
+question comes from, as any website does. You can turn it off at the end of
+**How to play**. Versions before 0.6.0 have to be updated by hand.
+
+For whoever makes a release: tag it `vX.Y.Z` and attach exactly one `.apk`.
+
 ## The rules it plays
 
 1. Four tokens each. A token leaves the yard only on a 6, onto its start square.

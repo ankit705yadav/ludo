@@ -5,11 +5,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import app.ludo.p2p.data.IdentityStore
 import app.ludo.p2p.data.Invite
 import app.ludo.p2p.data.MatchStore
 import app.ludo.p2p.data.Mode
+import app.ludo.p2p.data.Release
 import app.ludo.p2p.data.SavedMatch
+import app.ludo.p2p.data.Update
+import app.ludo.p2p.data.Updater
 import app.ludo.p2p.game.GameController
 import app.ludo.p2p.game.TestScript
 import ludo.core.match.GuestSession
@@ -26,6 +30,7 @@ enum class Screen { HOME, JOIN, HOW_TO_PLAY, GAME }
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val identity = IdentityStore(app)
     private val store = MatchStore(app)
+    val updater = Updater(app, viewModelScope)
     private var visible = false
 
     var screen by mutableStateOf(Screen.HOME)
@@ -112,6 +117,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onStart() {
         visible = true
         controller?.foreground()
+        // Never while there is a game to disturb, nor under the test scripts.
+        if (controller == null && !TESTING) updater.onStart()
     }
 
     fun onStop() {
@@ -120,6 +127,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        updater.close()
         controller?.close()
         controller = null
     }
@@ -149,6 +157,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             else -> Screen.HOME
         }
         if (what == "name") namingFor = {}
+        val next = Release("0.7.0", "", 1, "")
+        updater.showForTest(
+            when (what) {
+                "update" -> Update.Offered(next)
+                "updating" -> Update.Coming(next, 42)
+                "updatefail" -> Update.Failed(next, "The download stopped. Check your connection.")
+                else -> null
+            },
+        )
         val table = Showcase.session(getApplication(), what) ?: return
         val mode = if (table is HostSession) Mode.HOST else if (table is GuestSession) Mode.GUEST else Mode.LOCAL
         controller = GameController(getApplication(), mode, store, identity, null, null, shown = table)

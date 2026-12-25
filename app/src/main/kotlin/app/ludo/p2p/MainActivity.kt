@@ -106,7 +106,7 @@ private fun App(model: AppViewModel, onShare: (String) -> Unit, onCopy: (String)
         }
         Screen.HOW_TO_PLAY -> {
             BackHandler { model.show(Screen.HOME) }
-            HowToPlayScreen(onBack = { model.show(Screen.HOME) })
+            HowToPlayScreen(model.updater, onBack = { model.show(Screen.HOME) })
         }
         // A new match starts with nothing open that the last one left open.
         Screen.GAME -> if (controller != null) key(controller) {
@@ -114,6 +114,7 @@ private fun App(model: AppViewModel, onShare: (String) -> Unit, onCopy: (String)
         }
         Screen.HOME -> HomeScreen(
             name = model.name,
+            updater = model.updater,
             onCreate = model::createGame,
             onJoin = { model.show(Screen.JOIN) },
             onLocal = model::passAndPlay,

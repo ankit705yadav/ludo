@@ -1,6 +1,8 @@
 package app.ludo.p2p.ui
 
+import android.content.Intent
 import android.graphics.Typeface
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,16 +38,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.net.toUri
 import app.ludo.p2p.R
+import app.ludo.p2p.data.Update
+import app.ludo.p2p.data.Updater
 import app.ludo.p2p.game.StillCloth
 import app.ludo.p2p.game.drawLoose
 import app.ludo.p2p.look.ClothPlan
@@ -56,6 +63,7 @@ import ludo.core.rules.Rules
 @Composable
 fun HomeScreen(
     name: String?,
+    updater: Updater,
     onCreate: () -> Unit,
     onJoin: () -> Unit,
     onLocal: (Int) -> Unit,
@@ -87,8 +95,11 @@ fun HomeScreen(
             })
             LinkButton("Back", onClick = { counting = false })
         } else {
-            Text("Two to four friends, phone to phone, wherever you are. No account to make.", style = Type.Body, color = Ink.Quiet)
-            Spacer(Modifier.height(18.dp))
+            // News takes the place of the welcome, so that nothing else has to move.
+            val update = updater.update
+            if (update != null) UpdateLine(updater, update)
+            else Text("Two to four friends, phone to phone, wherever you are. No account to make.", style = Type.Body, color = Ink.Quiet)
+            Spacer(Modifier.height(if (update != null) 10.dp else 18.dp))
             MainButton("Create game", onCreate)
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -100,6 +111,38 @@ fun HomeScreen(
                 LinkButton("How to play", onHowTo)
                 LinkButton(if (name == null) "Set your name" else "Playing as $name", onName)
             }
+        }
+    }
+}
+
+/** That there is a new version, and what has become of it since. */
+@Composable
+private fun UpdateLine(updater: Updater, update: Update) {
+    val context = LocalContext.current
+    val begin = {
+        if (!updater.start()) context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()))
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            when (update) {
+                is Update.Offered -> "Ludo ${update.release.version} is out."
+                is Update.Coming -> "Getting Ludo ${update.release.version}: ${update.done}%"
+                is Update.Ready -> "Ludo ${update.release.version} is here. Say yes when your phone asks."
+                is Update.Failed -> update.why
+            },
+            style = Type.Body,
+            color = Ink.Ivory,
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        Spacer(Modifier.width(14.dp))
+        when (update) {
+            is Update.Offered -> LinkButton("Update", begin)
+            is Update.Coming -> LinkButton("Stop", updater::stop)
+            is Update.Ready, is Update.Failed -> LinkButton("Try again", begin)
+        }
+        if (update !is Update.Coming) {
+            Spacer(Modifier.width(14.dp))
+            LinkButton("Later", updater::later)
         }
     }
 }

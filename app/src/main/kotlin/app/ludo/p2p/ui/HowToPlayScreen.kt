@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.ludo.p2p.data.Updater
 import app.ludo.p2p.game.Lesson
 import app.ludo.p2p.game.LessonView
 
@@ -38,13 +41,13 @@ private val Rules = listOf<Triple<String, String, Lesson?>>(
         "The game waits for them and carries on when they are back. Leaving with the Leave button is for good: that player takes the last place and the others play on.",
         null,
     ),
-    Triple("Talking", "React shows a face over your corner of everyone's board, and Chat sends a message. Only the players at the table see them, and they are not kept.", null),
-    Triple("Pass and play", "Lay the phone between you. Everyone has a die by their own corner, and the one whose turn it is lies in the light.", null),
+    Triple("Talking", "React shows a face over your corner of everyone's board, and Chat sends a message. Hold either one and slide to what you want to send. Hold the microphone to speak, and let go to send it. Only the players at the table see and hear any of it, and it is not kept.", null),
+    Triple("Pass and play", "Lay the phone between you. Everyone has a die by their own corner, and only the one whose turn it is has it out.", null),
     Triple("The dice", "Every roll is made by two phones together, half each, and checked by all of them. Nobody can choose a number or see one coming.", null),
 )
 
 @Composable
-fun HowToPlayScreen(onBack: () -> Unit) = Page("Back", onBack, "How to play") {
+fun HowToPlayScreen(updater: Updater, onBack: () -> Unit) = Page("Back", onBack, "How to play") {
     for ((title, text, lesson) in Rules) {
         Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
             Text(title, style = Type.Name, color = Ink.Ivory, modifier = Modifier.semantics { heading() })
@@ -56,4 +59,18 @@ fun HowToPlayScreen(onBack: () -> Unit) = Page("Back", onBack, "How to play") {
             }
         }
     }
+    Text("New versions", style = Type.Name, color = Ink.Ivory, modifier = Modifier.semantics { heading() })
+    Spacer(Modifier.height(2.dp))
+    Text(
+        "You have Ludo ${updater.version}. " + if (updater.looks) {
+            "Once a day it asks GitHub whether there is a newer one. Nothing about you or your games is sent."
+        } else {
+            "It does not look for newer ones by itself."
+        },
+        style = Type.Body,
+        color = Ink.Quiet,
+    )
+    updater.answer?.let { Text(it, style = Type.Body, color = Ink.Ivory, modifier = Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
+    LinkButton("Look now", onClick = { updater.look(asked = true) })
+    LinkButton(if (updater.looks) "Do not look by itself" else "Look once a day", onClick = { updater.allowLooking(!updater.looks) })
 }

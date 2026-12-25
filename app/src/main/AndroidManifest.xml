@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- For voice notes. Asked for the first time the button is held, and nothing else needs it. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- To install a newer version of this app when the player asks for it. Android asks them too, each time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
