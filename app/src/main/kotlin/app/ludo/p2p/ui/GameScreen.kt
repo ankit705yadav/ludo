@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.core.content.res.ResourcesCompat
 import app.ludo.p2p.R
+import app.ludo.p2p.data.Invite
 import app.ludo.p2p.data.Mode
 import app.ludo.p2p.game.Feel
 import app.ludo.p2p.game.GameController
@@ -284,6 +285,10 @@ private fun Lobby(
     val clash = watch(controller) { it.host?.versionClash }
     val ready = watch(controller) { it.host?.canStart == true }
     var copied by remember { mutableStateOf(false) }
+    var showing by rememberSaveable { mutableStateOf(false) }
+    if (showing && ticket != null && host != null) {
+        CodeDialog(Invite.link(ticket), players.filter { it.here }.drop(1).map { it.name }, onDone = { showing = false })
+    }
     Page(if (host != null) "Close this game" else "Leave", onClose, if (host != null) "Invite your friends" else "You are in") {
         val failed = status as? Status.Failed
         Text(
@@ -293,7 +298,7 @@ private fun Lobby(
                 failed != null -> "Could not get an invite. ${failed.reason}"
                 ticket == null && stalled -> "Still getting your invite ready. Check that this phone is online."
                 ticket == null -> "Getting your invite ready."
-                else -> "Send the invite through any chat app, then come back here. Friends can only join while this screen is open."
+                else -> "Send the invite through any chat app and come back here, or show its code to whoever is beside you. Friends can only join while this screen is open."
             },
             style = Type.Body,
             color = if (host == null && !up || failed != null) Ink.Alert else Ink.Quiet,
@@ -319,14 +324,17 @@ private fun Lobby(
                 !ready -> {
                     MainButton("Share invite", share, enabled = ticket != null)
                     Spacer(Modifier.height(12.dp))
-                    OtherButton(if (copied) "Copied" else "Copy", copy, enabled = ticket != null)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OtherButton("Show code", onClick = { showing = true }, modifier = Modifier.weight(1f), enabled = ticket != null)
+                        OtherButton(if (copied) "Copied" else "Copy", copy, Modifier.weight(1f), enabled = ticket != null)
+                    }
                 }
                 else -> {
                     MainButton("Start game", onClick = { host.start() })
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         OtherButton("Share invite", share, Modifier.weight(1f), enabled = ticket != null)
-                        OtherButton(if (copied) "Copied" else "Copy", copy, Modifier.weight(1f), enabled = ticket != null)
+                        OtherButton("Show code", onClick = { showing = true }, modifier = Modifier.weight(1f), enabled = ticket != null)
                     }
                 }
             }

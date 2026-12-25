@@ -33,12 +33,14 @@ fun JoinScreen(onJoin: (String) -> String?, onBack: () -> Unit) {
 
     Page("Back", onBack, "Join a game") {
         Text(
-            "Ask your friend to tap Create game and send you the invite. " +
-                "Copy the whole message they send, then come back here.",
+            "Ask your friend to tap Create game and send you the invite. Tap the link in it and the game opens. " +
+                "Beside them, point your phone's camera at the code on their screen.",
             style = Type.Body,
             color = Ink.Quiet,
         )
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(12.dp))
+        Text("If the link does nothing, copy the whole message and paste it here.", style = Type.Body, color = Ink.Quiet)
+        Spacer(Modifier.height(24.dp))
         MainButton("Paste invite", onClick = {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()

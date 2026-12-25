@@ -6,7 +6,7 @@ import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
+import android.provider.Settings as Phone
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -22,6 +22,7 @@ import app.ludo.p2p.data.IdentityStore
 import app.ludo.p2p.data.MatchStore
 import app.ludo.p2p.data.Mode
 import app.ludo.p2p.data.SavedMatch
+import app.ludo.p2p.data.Settings
 import java.security.SecureRandom
 import kotlin.random.Random
 import ludo.core.match.Bot
@@ -76,6 +77,7 @@ class GameController(
     val mode: Mode,
     private val store: MatchStore,
     identity: IdentityStore,
+    val settings: Settings,
     resumed: SavedMatch?,
     invite: String?,
     localPlayers: Int = 4,
@@ -88,7 +90,7 @@ class GameController(
 ) : TableSession.Listener {
 
     private val app = context.applicationContext
-    private val sfx = Sfx(app)
+    private val sfx = Sfx(app) { settings.sounds }
     private val keeper = store.MatchKeeper(mode, invite)
     private val log: (String) -> Unit = { Log.d(TAG, it) }
     private val name = identity.name ?: "Player"
@@ -198,7 +200,7 @@ class GameController(
     fun foreground() {
         if (closed || foreground) return
         foreground = true
-        stage.calm = Settings.Global.getFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        stage.calm = Phone.Global.getFloat(app.contentResolver, Phone.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         handler.removeCallbacks(letGo)
         // Asleep for longer than the grace period: the timer that should have
         // let go never ran, and the connection has gone stale. Start clean.
@@ -299,7 +301,7 @@ class GameController(
             if (!chatIsOpen) unread++
             // One that was missed has no sound yet, and waits in the chat to be asked for.
             val sound = if (line.note > 0) session.soundOf(line) else null
-            if (sound != null && foreground && player.mayBeHeard) player.add(line, sound) else pop(Sound.TALK)
+            if (sound != null && foreground && settings.aloud && player.mayBeHeard) player.add(line, sound) else pop(Sound.TALK)
         }
         if (report) {
             Log.i(TEST_TAG, "said seat=${line.seat} text=${line.text}")

@@ -13,8 +13,9 @@ data class Release(val version: String, val url: String, val size: Long, val sha
 /** Reading what GitHub says about the newest release. */
 object Releases {
     private const val HOME = "ankit705yadav/ludo_P2P"
+    const val REPO = "https://github.com/$HOME"
     const val LATEST = "https://api.github.com/repos/$HOME/releases/latest"
-    private const val FILES = "https://github.com/$HOME/releases/download/"
+    private const val FILES = "$REPO/releases/download/"
 
     /** An answer or an APK larger than this is not one of ours. */
     const val MAX_ANSWER = 1 shl 20

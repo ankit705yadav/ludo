@@ -8,12 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import app.ludo.p2p.data.Updater
 import app.ludo.p2p.game.Lesson
 import app.ludo.p2p.game.LessonView
 
@@ -32,7 +29,7 @@ private val Rules = listOf<Triple<String, String, Lesson?>>(
     Triple("Rolling again", "A 6, a capture or a token getting home earns one more roll. A third 6 in a row counts for nothing and ends your turn.", null),
     Triple(
         "Playing with friends",
-        "Tap Create game and send the invite through any chat app. Up to three friends copy it, open this app, tap Join game and then Paste invite. " +
+        "Tap Create game and share the invite through any chat app, or show its code to whoever is beside you. Up to three friends tap the link, or point their camera at the code. " +
             "Whoever made the game starts it, and their phone has to stay on.",
         null,
     ),
@@ -47,7 +44,7 @@ private val Rules = listOf<Triple<String, String, Lesson?>>(
 )
 
 @Composable
-fun HowToPlayScreen(updater: Updater, onBack: () -> Unit) = Page("Back", onBack, "How to play") {
+fun HowToPlayScreen(onBack: () -> Unit) = Page("Back", onBack, "How to play") {
     for ((title, text, lesson) in Rules) {
         Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
             Text(title, style = Type.Name, color = Ink.Ivory, modifier = Modifier.semantics { heading() })
@@ -59,18 +56,4 @@ fun HowToPlayScreen(updater: Updater, onBack: () -> Unit) = Page("Back", onBack,
             }
         }
     }
-    Text("New versions", style = Type.Name, color = Ink.Ivory, modifier = Modifier.semantics { heading() })
-    Spacer(Modifier.height(2.dp))
-    Text(
-        "You have Ludo ${updater.version}. " + if (updater.looks) {
-            "Once a day it asks GitHub whether there is a newer one. Nothing about you or your games is sent."
-        } else {
-            "It does not look for newer ones by itself."
-        },
-        style = Type.Body,
-        color = Ink.Quiet,
-    )
-    updater.answer?.let { Text(it, style = Type.Body, color = Ink.Ivory, modifier = Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
-    LinkButton("Look now", onClick = { updater.look(asked = true) })
-    LinkButton(if (updater.looks) "Do not look by itself" else "Look once a day", onClick = { updater.allowLooking(!updater.looks) })
 }

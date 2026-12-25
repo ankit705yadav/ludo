@@ -12,6 +12,7 @@ import app.ludo.p2p.data.MatchStore
 import app.ludo.p2p.data.Mode
 import app.ludo.p2p.data.Release
 import app.ludo.p2p.data.SavedMatch
+import app.ludo.p2p.data.Settings
 import app.ludo.p2p.data.Update
 import app.ludo.p2p.data.Updater
 import app.ludo.p2p.game.GameController
@@ -20,7 +21,7 @@ import ludo.core.match.GuestSession
 import ludo.core.match.HostSession
 import ludo.net.Iroh
 
-enum class Screen { HOME, JOIN, HOW_TO_PLAY, GAME }
+enum class Screen { HOME, JOIN, HOW_TO_PLAY, SETTINGS, GAME }
 
 /**
  * Which screen is showing and the match in progress, if any. Outlives the
@@ -30,6 +31,7 @@ enum class Screen { HOME, JOIN, HOW_TO_PLAY, GAME }
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val identity = IdentityStore(app)
     private val store = MatchStore(app)
+    val settings = Settings(app)
     val updater = Updater(app, viewModelScope)
     private var visible = false
 
@@ -154,6 +156,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         screen = when (what) {
             "join" -> Screen.JOIN
             "howto" -> Screen.HOW_TO_PLAY
+            "settings" -> Screen.SETTINGS
             else -> Screen.HOME
         }
         if (what == "name") namingFor = {}
@@ -168,7 +171,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
         val table = Showcase.session(getApplication(), what) ?: return
         val mode = if (table is HostSession) Mode.HOST else if (table is GuestSession) Mode.GUEST else Mode.LOCAL
-        controller = GameController(getApplication(), mode, store, identity, null, null, shown = table)
+        controller = GameController(getApplication(), mode, store, identity, settings, null, null, shown = table)
         screen = Screen.GAME
         if (visible) controller?.foreground()
     }
@@ -184,7 +187,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun begin(mode: Mode, resumed: SavedMatch?, invite: String?, players: Int = 4, test: TestScript? = null) {
         controller?.leave()
         if (resumed == null) store.clear()
-        val next = GameController(getApplication(), mode, store, identity, resumed, invite, players, test, report = TESTING)
+        val next = GameController(getApplication(), mode, store, identity, settings, resumed, invite, players, test, report = TESTING)
         controller = next
         screen = Screen.GAME
         if (visible) next.foreground()

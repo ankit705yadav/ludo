@@ -65,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
-import app.ludo.p2p.data.PRESETS
 import app.ludo.p2p.game.Bubble
 import app.ludo.p2p.game.GameController
 import app.ludo.p2p.game.watch
@@ -97,7 +96,8 @@ fun TalkBar(controller: GameController, room: Dp, onChat: () -> Unit) {
         pinned = false
     }
     val say = { text: String -> if (!session.say(text) && session.canTalk()) controller.tell(TOO_FAST) }
-    val fit = presetsFor(room)
+    val mine = controller.settings.lines
+    val fit = linesFor(mine, room)
     if (pinned) BackHandler { pinned = false }
 
     Box(Modifier.fillMaxWidth()) {
@@ -140,7 +140,7 @@ fun TalkBar(controller: GameController, room: Dp, onChat: () -> Unit) {
                         .weight(1f)
                         .fillMaxHeight()
                         .patch()
-                        .holds(lines, can, onTap = onChat, onChoose = { say(fit[it]) }),
+                        .holds(lines, can && fit.isNotEmpty(), onTap = onChat, onChoose = { n -> fit.getOrNull(n)?.let(say) }),
                     onChat, say,
                 )
             }
@@ -149,7 +149,7 @@ fun TalkBar(controller: GameController, room: Dp, onChat: () -> Unit) {
 
         // Laid over whatever is above the bar, which keeps its place.
         if (pinned || faces.held) Above { Faces(faces, pull, Modifier.align(Alignment.BottomStart)) }
-        if (lines.held) Above { Presets(lines, fit, Modifier.align(Alignment.BottomEnd)) }
+        if (lines.held && fit.isNotEmpty()) Above { Presets(lines, fit, Modifier.align(Alignment.BottomEnd)) }
         if (controller.hint != null && !lines.held && !faces.held) Above { HintView(controller, Modifier.align(Alignment.BottomEnd)) }
     }
 }
@@ -179,7 +179,7 @@ private fun ChatStrip(controller: GameController, modifier: Modifier, onChat: ()
                 onChat()
                 true
             }
-            customActions = PRESETS.map { line ->
+            customActions = controller.settings.lines.map { line ->
                 CustomAccessibilityAction("Say $line") {
                     say(line)
                     true
@@ -191,7 +191,7 @@ private fun ChatStrip(controller: GameController, modifier: Modifier, onChat: ()
         Text("Chat", style = Type.Button, color = Ink.Iron)
         Spacer(Modifier.width(10.dp))
         Text(
-            last?.let { "${if (it.seat == session.mySeat) "You" else session.nameOf(it.seat)}: ${it.text}" } ?: "or hold",
+            last?.let { "${if (it.seat == session.mySeat) "You" else session.nameOf(it.seat)}: ${it.text}" } ?: if (controller.settings.lines.isEmpty()) "" else "or hold",
             style = Type.Small,
             color = Ink.Iron.copy(alpha = if (last == null) 0.75f else 1f),
             maxLines = 1,
@@ -243,11 +243,11 @@ private fun Faces(menu: HoldMenu, onPull: (Int) -> Unit, modifier: Modifier) {
     }
 }
 
-/** As many of the lines as there is room for. Those nearest the thumb stay. */
+/** As many of the lines as there is room for, from the top down. Those nearest the thumb stay. */
 @Composable
-private fun presetsFor(room: Dp): List<String> {
+private fun linesFor(lines: List<String>, room: Dp): List<String> {
     val each = max(46.dp, LocalDensity.current.run { Type.Body.lineHeight.toDp() } + 18.dp)
-    return PRESETS.takeLast(((room - 40.dp) / each).toInt().coerceIn(1, PRESETS.size))
+    return lines.take(((room - 40.dp) / each).toInt().coerceAtLeast(1)).asReversed()
 }
 
 @Composable
@@ -373,7 +373,8 @@ fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft
         else if (tooFast) TOO_FAST else null
         if (trouble != null) Text(trouble, style = Type.Small, fontWeight = FontWeight.Bold, color = Ink.Iron, modifier = Modifier.padding(top = 6.dp))
         val empty = draft.isEmpty()
-        if (empty && talk && !recording) Quick { session.say(it).let { sent -> tooFast = !sent && session.canTalk() } }
+        val quick = controller.settings.lines
+        if (empty && talk && !recording && quick.isNotEmpty()) Quick(quick) { session.say(it).let { sent -> tooFast = !sent && session.canTalk() } }
         controller.hint?.let { HintView(controller, Modifier.padding(top = 8.dp)) }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
@@ -442,9 +443,9 @@ private fun SaidAloud(controller: GameController, line: ChatLine) {
 
 /** The lines most often said, to be tapped while nothing is being written. */
 @Composable
-private fun Quick(onSay: (String) -> Unit) {
+private fun Quick(lines: List<String>, onSay: (String) -> Unit) {
     LazyRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(PRESETS.asReversed()) { line ->
+        items(lines) { line ->
             Text(
                 line,
                 style = Type.Small,

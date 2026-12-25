@@ -37,9 +37,12 @@ It needs Android 8.0 or newer.
 ## Starting a game with friends
 
 1. One of you taps **Create game**, then **Share invite**, sends the message
-   through any chat app, and comes back to the game.
-2. The others copy that whole message, open the app, tap **Join game** and
-   then **Paste invite**. The same invite works for all of them.
+   through any chat app, and comes back to the game. For someone beside you,
+   tap **Show code** instead.
+2. The others tap the link in the message, or point their phone's camera at the
+   code. The same invite works for all of them. If the link does nothing, they
+   copy the whole message, open the app, tap **Join game** and then **Paste
+   invite**.
 3. When everyone is listed, whoever made the game taps **Start game**. Nobody
    can join after that. Two players sit opposite each other.
 
@@ -81,6 +84,17 @@ Phones need versions of the app that play by the same rules, which is any from
 0.5.0 on the phone that made the game, and an older app shows only that there
 was one.
 
+### Settings
+
+The gear on the first screen has them, and the loudspeaker in a game has the
+first two:
+
+- **Game sounds** on or off.
+- **Play voice notes by themselves**, or let them wait to be tapped.
+- **Your lines**: the eight that open when you hold **Chat**, to change, remove
+  or add to.
+- **New versions**: which one you have, and whether to look for newer ones.
+
 ### New versions
 
 Once a day, when you open it, the app asks GitHub whether there is a newer
@@ -91,8 +105,8 @@ Android also wants you to allow Ludo to install apps. **Later** hides that
 version for good.
 
 Nothing about you or your games is sent, though GitHub sees the address the
-question comes from, as any website does. You can turn it off at the end of
-**How to play**. Versions before 0.6.0 have to be updated by hand.
+question comes from, as any website does. You can turn it off in the settings.
+Versions before 0.6.0 have to be updated by hand.
 
 For whoever makes a release: tag it `vX.Y.Z` and attach exactly one `.apk`.
 
@@ -307,10 +321,15 @@ adb logcat -s LUDO_TEST
 - A player who taps Leave while offline cannot tell the others. They show as
   away until the host removes them. In the same way, guests who were offline
   when the host left are not told, and see it as away.
+- An invite is a link to a page on
+  [ankit705yadav.github.io](https://github.com/ankit705yadav/ankit705yadav.github.io).
+  Android gives it straight to the app, because that site holds a file naming
+  the app and the key it is signed with. An app signed with another key only
+  gets the page, and its **Open the game** button. The invite itself is behind
+  the `#` in the link, which a browser does not send, so the site never sees it.
+  Whoever has the link can join until the game starts.
 - An invite stays tied to the phone that made it. If you end a game and create
   another, the old invite leads to the new one.
-- Invite links (`ludo://join/...`) open the app where the chat app makes them
-  tappable. Many do not, which is why copy and paste is the main route.
 - No computer opponents and no matchmaking with strangers.
 
 ## Licence
@@ -324,3 +343,6 @@ comes under the SIL Open Font License, in
 
 The sound of the die is from Casino Audio by [Kenney](https://kenney.nl), who
 put it in the public domain (CC0).
+
+The code for the camera is made with [ZXing](https://github.com/zxing/zxing),
+under the Apache License 2.0.

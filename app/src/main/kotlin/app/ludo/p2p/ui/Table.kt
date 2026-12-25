@@ -72,6 +72,7 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
     var removing by rememberSaveable { mutableStateOf(-1) }
     var chatting by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
+    var listening by rememberSaveable { mutableStateOf(false) }
 
     if (chatting) BackHandler { chatting = false }
 
@@ -142,7 +143,7 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
             return@BoxWithConstraints
         }
         val top = @Composable {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = header), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp).heightIn(min = header), verticalAlignment = Alignment.CenterVertically) {
                 LinkButton("Leave", onLeave)
                 Spacer(Modifier.weight(1f))
                 if (game > 1) Text("Game $game", style = Type.Small, color = Ink.Quiet)
@@ -155,6 +156,8 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
                         modifier = Modifier.clickable { details = !details }.padding(vertical = 14.dp, horizontal = 4.dp),
                     )
                 }
+                val sounds = controller.settings.sounds
+                IconButton(if (sounds) "Sound, on" else "Sound, off", onClick = { listening = true }) { speaker(it, sounds) }
             }
             if (details && !local) Details(controller, onRemove = { removing = it })
         }
@@ -202,6 +205,8 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
             }
         }
     }
+
+    if (listening) SoundDialog(controller.settings, voices = !local, onDone = { listening = false })
 
     if (removing >= 0) {
         val name = session.nameOf(removing)

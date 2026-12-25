@@ -16,13 +16,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import app.ludo.p2p.data.Invite
 import app.ludo.p2p.game.TestScript
-import app.ludo.p2p.ui.LudoTheme
 import app.ludo.p2p.ui.Ask
 import app.ludo.p2p.ui.GameScreen
 import app.ludo.p2p.ui.HomeScreen
 import app.ludo.p2p.ui.HowToPlayScreen
 import app.ludo.p2p.ui.JoinScreen
+import app.ludo.p2p.ui.LudoTheme
 import app.ludo.p2p.ui.NameDialog
+import app.ludo.p2p.ui.SettingsScreen
 
 class MainActivity : ComponentActivity() {
     private val model: AppViewModel by viewModels()
@@ -78,9 +79,8 @@ class MainActivity : ComponentActivity() {
             model.runTest(test, intent.getStringExtra("ticket"), script)
             return
         }
-        if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == Invite.SCHEME) {
-            model.openInvite(intent.dataString)
-        }
+        // Only invites get here: see the filters in the manifest.
+        if (intent.action == Intent.ACTION_VIEW) model.openInvite(intent.dataString)
     }
 
     private fun shareInvite(ticket: String) {
@@ -106,7 +106,11 @@ private fun App(model: AppViewModel, onShare: (String) -> Unit, onCopy: (String)
         }
         Screen.HOW_TO_PLAY -> {
             BackHandler { model.show(Screen.HOME) }
-            HowToPlayScreen(model.updater, onBack = { model.show(Screen.HOME) })
+            HowToPlayScreen(onBack = { model.show(Screen.HOME) })
+        }
+        Screen.SETTINGS -> {
+            BackHandler { model.show(Screen.HOME) }
+            SettingsScreen(model.settings, model.updater, onBack = { model.show(Screen.HOME) })
         }
         // A new match starts with nothing open that the last one left open.
         Screen.GAME -> if (controller != null) key(controller) {
@@ -120,6 +124,7 @@ private fun App(model: AppViewModel, onShare: (String) -> Unit, onCopy: (String)
             onLocal = model::passAndPlay,
             onHowTo = { model.show(Screen.HOW_TO_PLAY) },
             onName = model::changeName,
+            onSettings = { model.show(Screen.SETTINGS) },
         )
     }
 

@@ -154,7 +154,8 @@ object Studio {
 
     /** The folded cloth, [w] by [h], stamped with [title]. */
     suspend fun folded(title: String, face: Typeface, w: Int, h: Int, cell: Float): ImageBitmap = make(big, "folded $title $w $h") {
-        val drawn = drawn(title, face, h * 0.46f, w * 0.62f)
+        // On a short cloth the letters come up between the pieces and the die, and must fit there.
+        val drawn = drawn(title, face, h * 0.46f, w * if (h < w * 0.8f) 0.47f else 0.62f)
         folded(w, h, cell, drawn.mask, drawn.w, drawn.h).toImage()
     }
 

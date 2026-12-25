@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
  * Plays what [Synth] makes, and the die, which is a recording. Each made sound is written once to the cache as a short
  * WAV, so [SoundPool] can play several at once with low latency.
  */
-class Sfx(context: Context) {
+class Sfx(context: Context, private val wanted: () -> Boolean = { true }) {
     private val pool: SoundPool = SoundPool.Builder()
         .setMaxStreams(8)
         .setAudioAttributes(
@@ -60,6 +60,7 @@ class Sfx(context: Context) {
     }
 
     fun play(sound: Sound, volume: Float = 1f, rate: Float = 1f) {
+        if (!wanted()) return
         val kind = turn[sound.ordinal]
         turn[sound.ordinal] = (kind + 1) % sound.kinds
         val id = synchronized(loaded) { ids[sound.ordinal][kind].takeIf { it in loaded } } ?: return

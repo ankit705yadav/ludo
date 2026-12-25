@@ -32,8 +32,8 @@ android {
         // iroh's Android library needs 24; 26 adds adaptive icons.
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.6.0"
+        versionCode = 15
+        versionName = "0.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Leave out the processor types no supported device has.
         if (!splitAbis) ndk { abiFilters += phones }
@@ -115,6 +115,8 @@ dependencies {
     implementation(project(":net"))
     implementation(libs.iroh.android)
     implementation(libs.kotlinx.coroutines.android)
+    // Makes the code a camera reads. Only its encoder is used, and the rest is left out of a release.
+    implementation(libs.zxing)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

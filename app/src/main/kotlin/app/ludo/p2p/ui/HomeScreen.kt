@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.min
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.net.toUri
 import app.ludo.p2p.R
+import app.ludo.p2p.data.Releases
 import app.ludo.p2p.data.Update
 import app.ludo.p2p.data.Updater
 import app.ludo.p2p.game.StillCloth
@@ -69,13 +70,19 @@ fun HomeScreen(
     onLocal: (Int) -> Unit,
     onHowTo: () -> Unit,
     onName: () -> Unit,
+    onSettings: () -> Unit,
 ) {
+    val context = LocalContext.current
     var counting by rememberSaveable { mutableStateOf(false) }
     var players by rememberSaveable { mutableIntStateOf(2) }
     BackHandler(counting) { counting = false }
 
     Halves(
         picture = { w, h -> if (counting) Dyed(players, w, h) else PutAway(w, h) },
+        corner = if (counting) null else { ->
+            IconButton("Settings", onSettings) { gear(it) }
+            IconButton("Ludo on GitHub", onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Releases.REPO.toUri())) }) { github(it) }
+        },
     ) {
         if (counting) {
             Text("How many players?", style = Type.Heading, color = Ink.Ivory, modifier = Modifier.semantics { heading() })
@@ -149,7 +156,7 @@ private fun UpdateLine(updater: Updater, update: Update) {
 
 /** A picture and what there is to do about it: one above the other on a phone, side by side when there is more width than height. */
 @Composable
-private fun Halves(picture: @Composable (Dp, Dp) -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun Halves(picture: @Composable (Dp, Dp) -> Unit, corner: (@Composable () -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().table())
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val large = LocalDensity.current.fontScale > 1.5f
@@ -160,11 +167,15 @@ private fun Halves(picture: @Composable (Dp, Dp) -> Unit, content: @Composable C
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { picture(wide * 0.48f, high - 24.dp) }
                 Column(Modifier.weight(1f).widthIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), content = content)
             }
+            if (corner != null) Row(Modifier.align(Alignment.TopEnd).padding(horizontal = 8.dp)) { corner() }
         } else {
             // The words and buttons take what they need, and the cloth has the rest.
             val top = (maxHeight - if (large) 430.dp else 300.dp).coerceAtLeast(190.dp)
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.fillMaxWidth().height(top), contentAlignment = Alignment.Center) { picture(min(wide, 560.dp), top) }
+                // A strip of the table above the cloth, so that nothing in the corner lies on it.
+                val strip = if (corner != null) 48.dp else 0.dp
+                if (corner != null) Row(Modifier.fillMaxWidth().height(strip).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) { corner() }
+                Box(Modifier.fillMaxWidth().height(top - strip), contentAlignment = Alignment.Center) { picture(min(wide, 560.dp), top - strip) }
                 Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 22.dp).padding(bottom = 8.dp), content = content)
             }
         }
