@@ -366,6 +366,7 @@ private fun describe(controller: GameController): String {
 @Composable
 private fun NameTag(controller: GameController, seat: Int, plan: ClothPlan, alignEnd: Boolean, modifier: Modifier) {
     val (name, home, turn, gone, line) = watch(controller) { standing(it, seat) } ?: return
+    val shared = controller.mode == Mode.LOCAL
     val context = LocalContext.current
     val density = LocalDensity.current
     val thread = Dyes[seat].base
@@ -382,13 +383,14 @@ private fun NameTag(controller: GameController, seat: Int, plan: ClothPlan, alig
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
     ) {
-        sewn?.let {
+        // Players round one phone can see each other. A colour is not a name.
+        if (!shared) sewn?.let {
             Image(it, null, Modifier.size(density.run { it.width.toDp() }, density.run { it.height.toDp() }).alpha(if (gone) 0.42f else 1f).drawBehind {
                 // Whoever is to play has their name underlined in their own thread.
                 if (turn) tacked(thread, size.height + plan.cell * 0.16f, Studio.WORD_PAD.toFloat(), size.width - Studio.WORD_PAD, plan.cell * 0.13f)
             })
         }
-        if (line != null) Text(line, style = Type.Status, color = Ink.Iron, maxLines = 1, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = if (turn) 5.dp else 0.dp))
+        if (line != null) Text(line, style = if (shared) Type.Name else Type.Status, color = Ink.Iron, maxLines = 1, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = if (turn && !shared) 5.dp else 0.dp))
     }
 }
 

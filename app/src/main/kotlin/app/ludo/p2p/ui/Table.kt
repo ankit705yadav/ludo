@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -75,19 +77,20 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
     val alert = watch(controller) { it.session.diceAlarm != null || it.session.waitingFor() != null }
     val up = watch(controller, ::isUp)
     val sentenceNow = watch(controller, ::notice)
-    val justNow = watch(controller, ::happened)
-    val near = watch(controller) { it.isNear(it.dieHolder) }
+    val passing = watch(controller, ::passing)
     // Measured without the keyboard, which must not shrink the cloth that is being played on.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Room is set aside for the sentence and the buttons first, so that the
         // cloth never changes size while a game is going on.
         val density = LocalDensity.current
         val sentence = density.run { Type.Body.lineHeight.toDp() } * 2 + 12.dp
+        // Round one phone there is little to say, since everyone can see it.
+        val brief = density.run { Type.Body.lineHeight.toDp() } + 12.dp
         val beside = maxWidth > maxHeight
         val header = 48.dp
         val around = when {
             beside -> 8.dp
-            local -> header + sentence * 2
+            local -> header + brief + sentence
             else -> header + sentence + 64.dp
         }
         val across = if (beside) maxWidth - max(maxWidth * 0.34f, 300.dp) else maxWidth
@@ -157,7 +160,7 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
             } else if (finished) {
                 Result(controller, sentence)
             } else if (local) {
-                Sentence(if (near) sentenceNow else justNow, sentence)
+                Sentence(passing, sentence)
             } else {
                 Sentence(sentenceNow, sentence, alert)
             }
@@ -171,7 +174,7 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
                 Column(Modifier.weight(1f).fillMaxHeight().padding(end = 12.dp)) {
                     top()
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (local) FarSentence(if (finished) watch(controller, ::outcome) else if (near) justNow else sentenceNow, sentence)
+                        if (local) FarSentence(if (leaving || !controller.laid) "" else passing, brief)
                         under()
                     }
                     talk()
@@ -185,7 +188,7 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (local) FarSentence(if (leaving || !controller.laid) "" else if (finished) watch(controller, ::outcome) else if (near) justNow else sentenceNow, sentence)
+                    if (local) FarSentence(if (leaving || !controller.laid) "" else passing, brief)
                     cloth()
                     under()
                 }
@@ -265,7 +268,14 @@ private fun Result(controller: GameController, height: Dp) {
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(watch(controller, ::outcome), style = Type.Heading, color = Ink.Ivory, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        val winner = watch(controller) { it.session.state?.place?.indexOf(1) ?: -1 }
+        if (me == null && winner >= 0) Mark(winner, size = 44.dp)
+        val said = watch(controller, ::outcome)
+        Text(
+            if (me == null) "wins" else said, style = Type.Heading, color = Ink.Ivory, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            // Whoever cannot see the piece beside it is told whose it is.
+            modifier = Modifier.weight(1f).semantics { contentDescription = said },
+        )
         when {
             company < 2 -> Text("Nobody is left to play again with.", style = Type.Small, color = Ink.Quiet, modifier = Modifier.weight(1f))
             asked -> Text("Waiting for the others to agree.", style = Type.Small, color = Ink.Ivory, modifier = Modifier.weight(1f))
@@ -289,6 +299,17 @@ private fun Sentence(text: String, height: Dp, alert: Boolean = false, modifier:
         overflow = TextOverflow.Ellipsis,
         modifier = modifier.fillMaxWidth().heightIn(min = height).padding(horizontal = 24.dp, vertical = 6.dp),
     )
+}
+
+/**
+ * What players round one phone need telling. The light and the die show whose
+ * turn it is, and captures and places can be seen, so that is only why a turn
+ * ended without a move. Nobody is called by their colour.
+ */
+private fun passing(controller: GameController): String = when (controller.stage.note) {
+    is Effect.RollVoid -> "A third 6 in a row. It counts for nothing."
+    is Effect.NoMove -> "No move."
+    else -> ""
 }
 
 /** What was just seen on the board, in a sentence, or nothing. */
