@@ -13,6 +13,8 @@ import app.ludo.p2p.data.Mode
 import app.ludo.p2p.data.SavedMatch
 import app.ludo.p2p.game.GameController
 import app.ludo.p2p.game.TestScript
+import ludo.core.match.GuestSession
+import ludo.core.match.HostSession
 import ludo.net.Iroh
 
 enum class Screen { HOME, JOIN, HOW_TO_PLAY, GAME }
@@ -134,6 +136,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Carry on with the match on the table, as it is, up to a new stopping point.
             "go" -> controller?.test = script
         }
+    }
+
+    /** Debug builds only: a screen or a table held still, to be photographed. */
+    fun showForTest(what: String) {
+        if (!debuggable) return
+        controller?.close()
+        controller = null
+        store.clear()
+        namingFor = null
+        screen = when (what) {
+            "join" -> Screen.JOIN
+            "howto" -> Screen.HOW_TO_PLAY
+            else -> Screen.HOME
+        }
+        if (what == "name") namingFor = {}
+        val table = Showcase.session(getApplication(), what) ?: return
+        val mode = if (table is HostSession) Mode.HOST else if (table is GuestSession) Mode.GUEST else Mode.LOCAL
+        controller = GameController(getApplication(), mode, store, identity, null, null, shown = table)
+        screen = Screen.GAME
+        if (visible) controller?.foreground()
     }
 
     fun sayForTest(text: String) {

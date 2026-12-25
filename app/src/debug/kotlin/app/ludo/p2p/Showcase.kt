@@ -1,0 +1,210 @@
+package app.ludo.p2p
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import ludo.core.match.GuestSession
+import ludo.core.match.HostSession
+import ludo.core.match.LocalSession
+import ludo.core.match.MemoryKeeper
+import ludo.core.match.SavedPlayer
+import ludo.core.match.SavedTable
+import ludo.core.match.TableSession
+import ludo.core.net.Face
+import ludo.core.net.MemoryHub
+import ludo.core.net.toDto
+import ludo.core.rules.GameState
+import ludo.core.rules.HOME
+import ludo.core.rules.OFF
+import ludo.core.rules.Phase
+import ludo.core.rules.Rules
+import ludo.core.rules.SEATS
+import ludo.core.rules.TOKENS
+import ludo.core.rules.YARD
+
+/**
+ * Tables stopped at a chosen moment, so that every state of the screen can be
+ * photographed and compared. The other players are real sessions in this same
+ * process, joined by a pretend network.
+ *
+ *     adb shell am start -n app.ludo.p2p/.MainActivity --es show NAME
+ *
+ * See scripts/look.sh for the names.
+ */
+object Showcase {
+    private const val MATCH = 20261225L
+    private val plain = listOf("Ankit", "Meera", "Sly", "Ravi")
+    private val awkward = listOf("मीरा शर्मा", "WWWWWWWWWWWW", "Jo", "Maximilian J")
+
+    fun session(context: Context, name: String): TableSession? = when (name) {
+        "mid" -> online(3) { play(die = 4, mover = 1) }
+        "theirs" -> online(3) { play(die = 0, mover = 2) }
+        "myroll" -> online(3) { play(die = 0, mover = 1) }
+        "two" -> online(1) {
+            seat(0, 20, 33, YARD, YARD)
+            seat(2, 4, YARD, YARD, HOME)
+            roll(2)
+        }
+        "crowd" -> online(3) {
+            // The star square 8 steps on from seat 1's start, seen from each seat, and piles of every height.
+            seat(0, 21, 21, 40, YARD)
+            seat(1, 8, 8, 8, 8)
+            seat(2, 47, 47, 47, 12)
+            seat(3, 34, 5, 5, YARD)
+            choose(1, 3)
+        }
+        "capture" -> online(3) {
+            seat(0, 19, 30, YARD, YARD)
+            seat(1, 2, 10, 24, YARD)
+            seat(2, 44, 12, YARD, HOME)
+            seat(3, 34, 51, YARD, HOME)
+            choose(1, 4)
+        }
+        "nearly" -> online(3) {
+            seat(0, HOME, HOME, HOME, 50)
+            seat(1, HOME, HOME, HOME, 52)
+            seat(2, HOME, HOME, 33, 14)
+            seat(3, HOME, 45, 20, YARD)
+            roll(0)
+        }
+        "names" -> online(3, awkward) { play(die = 0, mover = 0) }
+        "away" -> online(3, away = 2) { play(die = 0, mover = 2) }
+        "win", "chat" -> online(3) {
+            if (name == "chat") return@online play(die = 0, mover = 2)
+            seat(0, HOME, HOME, HOME, HOME)
+            seat(1, HOME, HOME, HOME, HOME)
+            seat(2, HOME, HOME, HOME, 41)
+            seat(3, HOME, 30, 12, YARD)
+            place[1] = 1
+            place[0] = 2
+            place[2] = 3
+            place[3] = 4
+            phase = Phase.OVER
+        }.also { if (name == "chat") talk(it) }
+        "faces" -> online(3) { play(die = 0, mover = 1) }.also(::react)
+        "bubble" -> online(3) { play(die = 0, mover = 1) }.also(::talk)
+        "lobbyhost" -> lobby(host = true)
+        "lobbyguest" -> lobby(host = false)
+        "pass2" -> local(2) {
+            seat(0, 14, YARD, YARD, YARD)
+            seat(2, 6, 22, YARD, YARD)
+            roll(2)
+        }
+        "pass4" -> local(4) { play(die = 5, mover = 0) }
+        else -> null
+    }
+
+    // --------------------------------------------------------- positions
+
+    private fun GameState.seat(seat: Int, vararg at: Int) {
+        for (t in 0 until TOKENS) tokens[seat * TOKENS + t] = at[t]
+    }
+
+    private fun GameState.roll(seat: Int) {
+        phase = Phase.ROLL
+        toMove = seat
+        die = 3
+    }
+
+    private fun GameState.choose(seat: Int, rolled: Int) {
+        phase = Phase.MOVE
+        toMove = seat
+        die = rolled
+    }
+
+    /** The middle of a match: everyone has something out and something at stake. */
+    private fun GameState.play(die: Int, mover: Int) {
+        seat(0, 27, 3, YARD, HOME)
+        seat(1, 15, 38, 53, YARD)
+        seat(2, 9, 9, 31, YARD)
+        seat(3, 22, YARD, HOME, HOME)
+        if (die == 0) roll(mover) else choose(mover, die)
+    }
+
+    private fun position(players: Int, set: GameState.() -> Unit): GameState {
+        val s = Rules.newMatch(MATCH, Rules.seatsFor(players))
+        s.seq = 100
+        s.roll = 40
+        s.apply(set)
+        for (seat in 0 until SEATS) if (!s.inGame[seat]) s.seat(seat, OFF, OFF, OFF, OFF)
+        return s
+    }
+
+    // ------------------------------------------------------------ tables
+
+    private fun local(players: Int, set: GameState.() -> Unit): TableSession =
+        LocalSession(position(players, set), listOf("Red", "Green", "Yellow", "Blue"), MemoryKeeper()) { 4 }
+
+    private var hub = MemoryHub()
+    private var others: List<TableSession> = emptyList()
+
+    /** This phone is the first guest, so with four players it holds seat 1. */
+    private fun online(guests: Int, names: List<String> = plain, away: Int = -1, set: GameState.() -> Unit): TableSession {
+        val state = position(guests + 1, set)
+        val seats = Rules.seatsFor(guests + 1)
+        hub = MemoryHub()
+        val saved = SavedTable(MATCH, 0, seats.mapIndexed { i, s -> SavedPlayer(s, if (i == 0) "host" else "g$i", names[s]) }, state.toDto())
+        val host = HostSession(hub.host, "host", names[0], MATCH, saved, MemoryKeeper())
+        hub.host.connect()
+        val all = (1..guests).map { i ->
+            val line = hub.guest("g$i")
+            GuestSession(line, names[seats[i]], null, MemoryKeeper()).also { if (seats[i] != away) line.connect() }
+        }
+        others = listOf<TableSession>(host) + all.drop(1)
+        hub.pump()
+        keepPumping()
+        return all.first()
+    }
+
+    private fun lobby(host: Boolean): TableSession {
+        hub = MemoryHub()
+        val table = HostSession(hub.host, "host", plain[0], MATCH, null, MemoryKeeper())
+        hub.host.connect()
+        val all = (1..2).map { i ->
+            val line = hub.guest("g$i")
+            GuestSession(line, plain[i], null, MemoryKeeper()).also { line.connect() }
+        }
+        others = all + table
+        hub.pump()
+        keepPumping()
+        return if (host) table else all.first()
+    }
+
+    private fun talk(mine: TableSession) = later {
+        others[0].say("Good luck, everyone")
+        others[1].say("नमस्ते 👋")
+        hub.pump()
+        mine.say("You will need it more than I do")
+        hub.pump()
+        others[0].say("We will see about that. I have two home already.")
+    }
+
+    private fun react(mine: TableSession) = later {
+        others[0].react(Face.LAUGH)
+        others[1].react(Face.WOW)
+        others[2].react(Face.CRY)
+        mine.react(Face.CLAP)
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    private fun later(what: () -> Unit) {
+        handler.postDelayed({
+            what()
+            hub.pump()
+        }, 1_500)
+    }
+
+    /** Carry messages for as long as this table is the one being shown. */
+    private fun keepPumping() {
+        val mine = hub
+        val step = object : Runnable {
+            override fun run() {
+                if (mine !== hub) return
+                mine.pump()
+                handler.postDelayed(this, 50)
+            }
+        }
+        handler.post(step)
+    }
+}

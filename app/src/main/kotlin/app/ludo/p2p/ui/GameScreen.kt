@@ -445,7 +445,7 @@ private fun Result(controller: GameController, onLeave: () -> Unit) {
 }
 
 private fun isUp(controller: GameController): Boolean =
-    controller.guest?.let { it.connected && it.synced } ?: (controller.transport?.status?.value is Status.Open)
+    controller.guest?.let { it.connected && it.synced } ?: (controller.transport == null || controller.transport.status.value is Status.Open)
 
 private fun connectionWord(controller: GameController, status: Status): String = when {
     isUp(controller) -> "Connected"

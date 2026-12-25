@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import app.ludo.p2p.data.Invite
 import app.ludo.p2p.game.TestScript
 import app.ludo.p2p.ui.LudoTheme
@@ -57,6 +58,8 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         intent ?: return
         val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val show = intent.getStringExtra("show")
+        if (debuggable && show != null) return model.showForTest(show)
         val test = intent.getStringExtra("test")
         if (debuggable && test != null) {
             // adb shell am start -n app.ludo.p2p/.MainActivity --es test host --ei players 4 --ei events 200 --el seed 7
@@ -103,7 +106,8 @@ private fun App(model: AppViewModel, onShare: (String) -> Unit, onCopy: (String)
             BackHandler { model.show(Screen.HOME) }
             HowToPlayScreen(onBack = { model.show(Screen.HOME) })
         }
-        Screen.GAME -> if (controller != null) {
+        // A new match starts with nothing open that the last one left open.
+        Screen.GAME -> if (controller != null) key(controller) {
             GameScreen(controller, onLeave = model::leave, onShare = onShare, onCopy = onCopy)
         }
         Screen.HOME -> HomeScreen(

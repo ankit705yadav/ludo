@@ -70,6 +70,8 @@ class GameController(
     var test: TestScript? = null,
     /** Write sequence numbers and hashes to the log, for the automatic checks. */
     private val report: Boolean = false,
+    /** A table made elsewhere, to be photographed. Debug builds only: see Showcase. */
+    shown: TableSession? = null,
 ) : TableSession.Listener {
 
     private val app = context.applicationContext
@@ -79,17 +81,17 @@ class GameController(
     private val name = identity.name ?: "Player"
 
     val hub: IrohHubTransport? =
-        if (mode == Mode.HOST) IrohHubTransport(identity.secretKey, app.mainExecutor, log) else null
+        if (mode == Mode.HOST && shown == null) IrohHubTransport(identity.secretKey, app.mainExecutor, log) else null
     private val line: IrohGuestTransport? =
-        if (mode == Mode.GUEST) IrohGuestTransport(identity.secretKey, requireNotNull(invite), app.mainExecutor, log) else null
+        if (mode == Mode.GUEST && shown == null) IrohGuestTransport(identity.secretKey, requireNotNull(invite), app.mainExecutor, log) else null
     val transport: IrohTransport? = hub ?: line
 
-    val host: HostSession? = hub?.let {
+    val host: HostSession? = shown as? HostSession ?: hub?.let {
         HostSession(it, identity.endpointId, name, Random.nextLong(1, Long.MAX_VALUE), resumed?.table, keeper)
     }
-    val guest: GuestSession? = line?.let { GuestSession(it, name, resumed?.table, keeper) }
+    val guest: GuestSession? = shown as? GuestSession ?: line?.let { GuestSession(it, name, resumed?.table, keeper) }
 
-    val session: TableSession = host ?: guest ?: run {
+    val session: TableSession = shown ?: host ?: guest ?: run {
         val random = SecureRandom()
         val die = { 1 + random.nextInt(6) }
         if (resumed != null) {
