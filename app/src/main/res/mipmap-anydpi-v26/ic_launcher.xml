@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Sewn by scripts/icon.sh, except the one-colour layer for phones that tint their icons. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <background android:drawable="@mipmap/ic_launcher_back" />
+    <foreground android:drawable="@mipmap/ic_launcher_front" />
     <monochrome android:drawable="@drawable/ic_launcher_mono" />
 </adaptive-icon>

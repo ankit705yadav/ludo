@@ -44,6 +44,7 @@ import kotlin.system.exitProcess
  *     --key-file FILE    keep the identity in FILE, and the table beside it, so
  *                        that a restarted player returns to its own seat
  *     --rules-version N  claim to play by version N of the rules
+ *     --log LEVEL        print the network library's own log, for example debug
  *     --cheat-dice       change its half of a roll after seeing the other half
  *
  * Typing `events N` moves the stopping point, `say WORDS` speaks, `react N`
@@ -55,6 +56,9 @@ fun main(args: Array<String>) {
     if (command != "host" && command != "join") usage()
     val options = args.drop(if (command == "join") 2 else 1)
     fun option(name: String): String? = options.indexOf(name).takeIf { it >= 0 }?.let { options.getOrNull(it + 1) }
+
+    // What the network library itself has to say, on standard output: debug, trace, ...
+    option("--log")?.let { computer.iroh.setLogLevel(computer.iroh.LogLevel.valueOf(it.uppercase())) }
 
     val player = Player(
         invite = invite,

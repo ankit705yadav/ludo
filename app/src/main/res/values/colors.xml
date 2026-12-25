@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="launcher_background">#161A38</color>
     <color name="table">#161A38</color>
+    <color name="kora">#D9C6A0</color>
 </resources>

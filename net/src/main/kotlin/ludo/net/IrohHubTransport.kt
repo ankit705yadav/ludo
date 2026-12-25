@@ -85,7 +85,9 @@ class IrohHubTransport(
                 } catch (c: CancellationException) {
                     throw c
                 } catch (t: Throwable) {
-                    log("accept failed: ${describe(t)}")
+                    // "authentication failed" is usually not a guest at all: relay
+                    // servers measure the network, and their late packets land here.
+                    log("knock came to nothing, often only a relay's late probe: ${describe(t)}")
                 } finally {
                     knocking.release()
                 }

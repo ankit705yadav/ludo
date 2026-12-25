@@ -1,3 +1,5 @@
+<img src="docs/icon.webp" width="96" alt="The app's icon: an embroidered flower with two petals in each player's colour">
+
 # Ludo P2P
 
 Ludo for two to four friends on Android. Everyone plays on their own phone,
@@ -9,6 +11,19 @@ nothing to host.
 - **Pass and play** puts two to four players on one phone. Lay it between you:
   the die goes to the side of whoever's turn it is, and the far side is turned
   round to face the players there.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/home.webp" width="230" alt="The home screen, with the cloth folded and stamped Ludo"></td>
+    <td><img src="docs/screenshots/game.webp" width="230" alt="A game in play, with rings where each move would land"></td>
+    <td><img src="docs/screenshots/win.webp" width="230" alt="The end of a game, with the winner's thread round the cloth"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/pass-and-play.webp" width="230" alt="Two players on one phone, with the die on the far side"></td>
+    <td><img src="docs/screenshots/reactions.webp" width="230" alt="Four players each showing a face over their corner"></td>
+    <td><img src="docs/screenshots/chat.webp" width="230" alt="The chat open below the board"></td>
+  </tr>
+</table>
 
 ## Install
 
@@ -175,7 +190,8 @@ waited for, so no effect can slow a game down.
 
 Before Ludo there was chaupar, played on an embroidered cloth and rolled up
 afterwards. The app is one such cloth on a dark table, and everything on it is
-made by the code in `app/.../look/`; the only file shipped is the lettering.
+made by the code in `app/.../look/`. The only files shipped are the lettering and
+the launcher icon, which the same code sews when you run `scripts/icon.sh`.
 
 - `Fabric.kt` gives every pixel a colour and a height, and then lights it with
   one lamp, up and to the left. It is plain Kotlin, so it looks the same on
