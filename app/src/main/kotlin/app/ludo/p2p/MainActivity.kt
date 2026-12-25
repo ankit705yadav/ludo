@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -57,11 +56,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent?) {
         intent ?: return
-        val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-        val show = intent.getStringExtra("show")
-        if (debuggable && show != null) return model.showForTest(show)
-        val test = intent.getStringExtra("test")
-        if (debuggable && test != null) {
+        val show = if (TESTING) intent.getStringExtra("show") else null
+        if (show != null) return model.showForTest(show)
+        val test = if (TESTING) intent.getStringExtra("test") else null
+        if (test != null) {
             // adb shell am start -n app.ludo.p2p/.MainActivity --es test host --ei players 4 --ei events 200 --el seed 7
             // test: host, join (with --es ticket), local, go, or say (with --es text T). See scripts/table-test.sh.
             if (test == "say") {

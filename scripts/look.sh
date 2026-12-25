@@ -9,14 +9,16 @@
 # A name may ask for other conditions: mid@small is a 360 x 640 dp screen,
 # mid@text130 and mid@text200 are larger text, mid@tablet a tablet on its side.
 #
-# Needs ImageMagick and a debug build. SERIAL picks a device, SKIP_BUILD=1 uses
-# what is already built, KEEP=1 leaves the app installed. Whatever is changed
-# on the device is put back, and the app that was in front comes back to it.
+# Needs ImageMagick. SERIAL picks a device, BUILD=shrunk uses the code as a
+# release has it, SKIP_BUILD=1 uses what is already built, KEEP=1 leaves the
+# app installed. Whatever is changed on the device is put back, and the app
+# that was in front comes back to it.
 
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ADB_BIN=${ADB:-$(command -v adb || echo "$HOME/Android/Sdk/platform-tools/adb")}
 PKG=app.ludo.p2p
+BUILD=${BUILD:-debug}
 OUT=${1:?where to put the pictures}; shift
 STATES=("$@")
 [ $# -gt 0 ] || STATES=(home count name join howto lobbyhost lobbyguest pass2 pass4 mid myroll theirs two crowd capture nearly names away faces bubble chat win joining refused dicefail ask
@@ -26,7 +28,7 @@ SERIAL=${SERIAL:-$(timeout 10 "$ADB_BIN" devices | awk 'NR>1 && $2=="device" {pr
 adb() { timeout 40 "$ADB_BIN" -s "$SERIAL" "$@"; }
 mkdir -p "$OUT"
 
-[ -n "${SKIP_BUILD:-}" ] || (cd "$ROOT" && ./gradlew -q :app:assembleDebug) || exit 2
+[ -n "${SKIP_BUILD:-}" ] || (cd "$ROOT" && ./gradlew -q ":app:assemble${BUILD^}") || exit 2
 FRONT=$(adb shell dumpsys activity activities | grep -m1 topResumedActivity | sed 's/.* u0 \([^ ]*\) .*/\1/')
 SCALE=$(adb shell settings get system font_scale | tr -d '\r')
 plain() { adb shell "wm size reset; wm density reset; settings put system font_scale ${SCALE/null/1.0}"; NOW=; }
@@ -36,7 +38,7 @@ back() {
     case $FRONT in ""|$PKG/*) ;; *) adb shell am start -n "$FRONT" >/dev/null 2>&1 ;; esac
 }
 trap back EXIT
-adb install -r "$ROOT/app/build/outputs/apk/debug/app-debug.apk" >/dev/null || exit 2
+adb install -r "$ROOT/app/build/outputs/apk/$BUILD/app-$BUILD.apk" >/dev/null || exit 2
 NOW= FRESH=1
 
 for s in "${STATES[@]}"; do

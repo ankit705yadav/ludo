@@ -21,13 +21,17 @@
 # repairs, refused messages and failed dice checks have to be zero.
 #
 # The debug build is installed on the device and its saved game is cleared.
-# Set SKIP_BUILD=1 to use what is already built.
+# Set SKIP_BUILD=1 to use what is already built. BUILD=shrunk plays with the
+# code as a release has it, which is worth doing whenever a library or
+# app/keep.pro changes. ABI=arm64-v8a makes an emulator that can run it use the
+# library phones use, not its own.
 
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ADB_BIN=${ADB:-$(command -v adb || echo "$HOME/Android/Sdk/platform-tools/adb")}
-APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
+BUILD=${BUILD:-debug}
+APK="$ROOT/app/build/outputs/apk/$BUILD/app-$BUILD.apk"
 PEER="$ROOT/peer/build/install/peer/bin/peer"
 PKG=app.ludo.p2p
 EVENTS=${EVENTS:-240}
@@ -144,14 +148,14 @@ heard() {
 
 if [ -z "${SKIP_BUILD:-}" ]; then
     say "Building"
-    (cd "$ROOT" && ./gradlew -q :app:assembleDebug :peer:installDist) || die "build failed"
+    (cd "$ROOT" && ./gradlew -q ":app:assemble${BUILD^}" :peer:installDist) || die "build failed"
 fi
-[ -f "$APK" ] || die "no debug app at $APK"
+[ -f "$APK" ] || die "no $BUILD app at $APK"
 [ -x "$PEER" ] || die "no terminal player at $PEER"
-adb install -r "$APK" >/dev/null || die "could not install on $SERIAL"
+adb install -r ${ABI:+--abi "$ABI"} "$APK" >/dev/null || die "could not install on $SERIAL"
 adb shell pm clear "$PKG" >/dev/null
 adb logcat -c
-say "Installed on $SERIAL ($(adb shell getprop ro.product.cpu.abi | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r'))"
+say "Installed the $BUILD build on $SERIAL (${ABI:+$ABI on }$(adb shell getprop ro.product.cpu.abi | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r'))"
 
 say "1. One invite, four players"
 TICKET=

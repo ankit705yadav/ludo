@@ -22,6 +22,9 @@ import ludo.core.rules.SEATS
 import ludo.core.rules.TOKENS
 import ludo.core.rules.YARD
 
+/** Whether the app listens to the test scripts. Never in a release. */
+const val TESTING = true
+
 /**
  * Tables stopped at a chosen moment, so that every state of the screen can be
  * photographed and compared. The other players are real sessions in this same

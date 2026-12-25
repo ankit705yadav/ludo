@@ -1,7 +1,6 @@
 package app.ludo.p2p
 
 import android.app.Application
-import android.content.pm.ApplicationInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,7 +26,6 @@ enum class Screen { HOME, JOIN, HOW_TO_PLAY, GAME }
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val identity = IdentityStore(app)
     private val store = MatchStore(app)
-    private val debuggable = app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     private var visible = false
 
     var screen by mutableStateOf(Screen.HOME)
@@ -128,7 +126,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Debug builds only: start a match that plays itself, for the automatic checks. */
     fun runTest(mode: String, ticket: String?, script: TestScript) {
-        if (!debuggable) return
+        if (!TESTING) return
         when (mode) {
             "host" -> begin(Mode.HOST, null, null, test = script)
             "local" -> begin(Mode.LOCAL, null, null, script.players, script)
@@ -140,7 +138,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Debug builds only: a screen or a table held still, to be photographed. */
     fun showForTest(what: String) {
-        if (!debuggable) return
+        if (!TESTING) return
         controller?.close()
         controller = null
         store.clear()
@@ -159,13 +157,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun sayForTest(text: String) {
-        if (debuggable) controller?.session?.say(text)
+        if (TESTING) controller?.session?.say(text)
     }
 
     private fun begin(mode: Mode, resumed: SavedMatch?, invite: String?, players: Int = 4, test: TestScript? = null) {
         controller?.leave()
         if (resumed == null) store.clear()
-        val next = GameController(getApplication(), mode, store, identity, resumed, invite, players, test, report = debuggable)
+        val next = GameController(getApplication(), mode, store, identity, resumed, invite, players, test, report = TESTING)
         controller = next
         screen = Screen.GAME
         if (visible) next.foreground()

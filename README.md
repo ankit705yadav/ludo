@@ -141,7 +141,14 @@ point `JAVA_HOME` at any JDK from 21 up.
 ./gradlew :app:assembleRelease -PsplitAbis   # one smaller APK per processor type
 ```
 
-Most of the download is iroh's native library, once per processor type.
+Most of the download is iroh's native library, once per processor type. A
+release leaves out all code nothing uses. What is only found by name while the
+app runs has to be listed in `app/keep.pro`, so after changing a library play
+the network test with the code as a release has it:
+
+```
+BUILD=shrunk scripts/table-test.sh
+```
 
 ### Signing
 

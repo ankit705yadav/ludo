@@ -32,8 +32,8 @@ android {
         // iroh's Android library needs 24; 26 adds adaptive icons.
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.4.3"
+        versionCode = 12
+        versionName = "0.4.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Leave out the processor types no supported device has.
         if (!splitAbis) ndk { abiFilters += phones }
@@ -64,10 +64,20 @@ android {
             if (!splitAbis) ndk { abiFilters += emulator }
         }
         release {
-            // JNA and iroh's generated bindings are reached by reflection, so
-            // shrinking needs keep rules that have not been written yet.
-            isMinifyEnabled = false
+            // Most of Compose and the other libraries is never used here.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro")
             if (hasKeystore) signingConfig = signingConfigs.getByName("release")
+        }
+        // The release as it is shrunk, but listening to the test scripts. A
+        // debuggable build would not do: it is not optimised, so what breaks
+        // in a release could still work there.
+        create("shrunk") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs.getByName("debug")
+            if (!splitAbis) ndk { abiFilters += emulator }
         }
     }
 
@@ -83,7 +93,15 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("shrunk").kotlin.directories.add("src/debug/kotlin")
+    }
+
     packaging {
+        // Compress iroh's native library. Android unpacks it on installing.
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
             // iroh's jar also carries its library for desktop computers.
