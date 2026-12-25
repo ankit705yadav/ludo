@@ -15,6 +15,8 @@
 #   4. the same for longer than the app keeps its connection open (AWAY seconds, default 20)
 #   5. the app is killed in the middle of play and started again
 #   6. a player on this computer is killed in the middle of play and started again
+# Along the way the players talk, and everyone has to hear each line exactly
+# once, whether they were there or only came back later.
 # After each, play has to go on, every state has to match, and the counts of
 # repairs, refused messages and failed dice checks have to be zero.
 #
@@ -123,6 +125,21 @@ compare() {
     [ -n "$split$bad" ] || pass "$1: all four agree on every event, now at event $(now_at app | cut -d' ' -f1)"
 }
 
+# heard WORD: each player got the line once. Those started since cannot know it is news.
+heard() {
+    local end=$((SECONDS + 10)) p n bad
+    while :; do
+        pull; bad=
+        for p in $EVERYONE; do
+            n=$(log "$p" | grep -c "^said seat=[0-3] text=$1\$")
+            [ "$n" = 1 ] || bad="$bad $p:$n"
+        done
+        [ -z "$bad" ] && { pass "everyone heard \"$1\" once"; return; }
+        [ $SECONDS -lt $end ] || { fail "\"$1\" was heard this many times:$bad"; return; }
+        sleep 0.3
+    done
+}
+
 # ------------------------------------------------------------------- set up
 
 if [ -z "${SKIP_BUILD:-}" ]; then
@@ -164,6 +181,10 @@ peer_start 3 join "$TICKET" --events "$EVENTS"
 TARGET=$EVENTS
 say "2. $EVENTS events"
 compare "straight play"
+app_start --es test say --es text from-the-app
+echo "say from-player-2" >&22
+heard from-the-app
+heard from-player-2
 
 say "3. The app in the background for 4 seconds"
 before=$(pull; log app | grep -c '^synced')
@@ -174,8 +195,12 @@ compare "after a glance away"
 
 say "4. The app in the background for $AWAY seconds"
 go $((TARGET + MORE)); underway
-adb shell input keyevent KEYCODE_HOME; midway; sleep "$AWAY"; app_start
+adb shell input keyevent KEYCODE_HOME; midway; sleep "$AWAY"
+# With the host away there is no table to speak at, only to come back to.
+[ -n "${PEER_HOSTS:-}" ] && { echo "say while-away" >&23; sleep 0.5; }
+app_start
 compare "after a long time away"
+[ -n "${PEER_HOSTS:-}" ] && heard while-away
 
 say "5. The app killed and started again"
 go $((TARGET + MORE)); underway

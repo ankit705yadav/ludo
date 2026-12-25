@@ -1,7 +1,10 @@
 package ludo.core.rules
 
-/** Raise this whenever the same events could leave a different state. */
-const val RULES_VERSION = 1
+/**
+ * Raise this whenever the same events could leave a different state, or the
+ * phones learn to say something an older app would not understand.
+ */
+const val RULES_VERSION = 2
 
 const val NOBODY = -1
 

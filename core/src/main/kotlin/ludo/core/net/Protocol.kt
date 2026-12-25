@@ -134,6 +134,15 @@ sealed class Msg {
     class AskAgain(val game: Int) : Msg()
 
     @Serializable
+    @SerialName("say?")
+    class AskSay(val ref: Int, val text: String) : Msg()
+
+    /** [face] is a position in [Face]. */
+    @Serializable
+    @SerialName("react?")
+    class AskReact(val face: Int) : Msg()
+
+    @Serializable
     @SerialName("leave")
     data object Leave : Msg()
 
@@ -149,6 +158,8 @@ sealed class Msg {
         val table: TableDto,
         val state: StateDto? = null,
         val hash: Long = 0,
+        /** The last things said, so that someone who was away can catch up. */
+        val chat: List<ChatLine> = emptyList(),
     ) : Msg()
 
     /** Event number [seq] and the hash of the state it leaves. */
@@ -159,6 +170,14 @@ sealed class Msg {
     @Serializable
     @SerialName("table")
     class Table(val table: TableDto) : Msg()
+
+    @Serializable
+    @SerialName("said")
+    class Said(val line: ChatLine) : Msg()
+
+    @Serializable
+    @SerialName("reacted")
+    class Reacted(val seat: Int, val face: Int) : Msg()
 
     /** How the host reaches each seat, for the connection details. */
     @Serializable

@@ -63,7 +63,7 @@ class IrohHubTransport(
         for (g in all) g.job.join()
     }
 
-    internal override suspend fun serve(ep: Endpoint) = coroutineScope {
+    internal override suspend fun serve(ep: Endpoint): Boolean = coroutineScope {
         // The ticket is only dialable from elsewhere once the endpoint has a
         // home relay. Do not wait forever: on a network with no relay access a
         // phone on the same network can still connect by direct address.
@@ -91,6 +91,7 @@ class IrohHubTransport(
                 }
             }
         }
+        false
     }
 
     private suspend fun admit(incoming: Incoming, seating: Mutex, scope: CoroutineScope) {

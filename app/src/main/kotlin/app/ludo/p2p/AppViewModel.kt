@@ -136,6 +136,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun sayForTest(text: String) {
+        if (debuggable) controller?.session?.say(text)
+    }
+
     private fun begin(mode: Mode, resumed: SavedMatch?, invite: String?, players: Int = 4, test: TestScript? = null) {
         controller?.leave()
         if (resumed == null) store.clear()

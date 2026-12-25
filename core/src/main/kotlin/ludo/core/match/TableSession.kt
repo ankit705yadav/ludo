@@ -2,6 +2,8 @@ package ludo.core.match
 
 import kotlinx.serialization.Serializable
 import ludo.core.dice.FairDice
+import ludo.core.net.ChatLine
+import ludo.core.net.Face
 import ludo.core.net.Protocol
 import ludo.core.net.StateDto
 import ludo.core.net.toDto
@@ -30,6 +32,11 @@ abstract class TableSession {
     interface Listener {
         /** An event was applied and [state] is what it left. For animation and sound. */
         fun onEffects(effects: List<Effect>, state: GameState) {}
+
+        /** Someone at the table spoke, this player included. */
+        fun onSaid(line: ChatLine) {}
+
+        fun onReacted(seat: Int, face: Face) {}
 
         /** Anything at all may have changed: redraw. */
         fun onChanged() {}
@@ -75,6 +82,23 @@ abstract class TableSession {
 
     /** Ask for another game once this one is over. */
     abstract fun askAgain()
+
+    /**
+     * What has been said, oldest first. It lives in memory only and is gone
+     * when the host's app closes. Players round one phone have no need of it.
+     */
+    open val chat: List<ChatLine> get() = emptyList()
+
+    /** True for a line of this player's that has not reached the table yet. */
+    open fun isSending(line: ChatLine): Boolean = false
+
+    /** Whether there is anyone to talk to and a way to reach them. */
+    open fun canTalk(): Boolean = false
+
+    /** False if it was not sent: nothing in it, nobody to hear it, or too much at once. */
+    open fun say(text: String): Boolean = false
+
+    open fun react(face: Face): Boolean = false
 
     fun isMyTurn(): Boolean {
         val s = state ?: return false

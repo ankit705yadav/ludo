@@ -1,8 +1,12 @@
 package ludo.core.match
 
 import ludo.core.dice.FairDice
+import ludo.core.net.Chat
+import ludo.core.net.ChatLine
+import ludo.core.net.Face
 import ludo.core.net.Msg
 import ludo.core.net.Names
+import ludo.core.net.Pace
 import ludo.core.net.PlayerDto
 import ludo.core.net.Protocol
 import ludo.core.net.Refusal
@@ -18,6 +22,7 @@ import ludo.core.rules.RULES_VERSION
 import ludo.core.rules.Rules
 import ludo.core.rules.SEATS
 import ludo.core.rules.SEAT_HOST
+import kotlin.random.Random
 
 /**
  * A guest's phone. It asks the host for what it wants to do and applies only
@@ -32,6 +37,7 @@ class GuestSession(
     /** Only ever different in a test. */
     private val rulesVersion: Int = RULES_VERSION,
     private val forgery: Forgery? = null,
+    clock: () -> Long = System::nanoTime,
 ) : TableSession(), Transport.Listener {
 
     private val myName = Names.clean(myName)
@@ -54,6 +60,12 @@ class GuestSession(
     // Asked for and not yet answered, so a second tap does not ask twice.
     private var askedAt = -1
     private var wantsAgainGame = 0
+
+    // What the host has passed on, and what this phone has yet to hear back.
+    private var lines: List<ChatLine> = emptyList()
+    private val unheard = ArrayList<ChatLine>()
+    private var caughtUp = false
+    private val pace = Pace(Chat.MOST, Chat.WINDOW_NANOS, clock)
 
     // What this phone has already sent for the roll in flight on this connection.
     private var sentCommit = 0
@@ -127,6 +139,28 @@ class GuestSession(
 
     val wantsAgain: Boolean get() = state?.let { it.isOver && it.game == wantsAgainGame } ?: false
 
+    override val chat: List<ChatLine> get() = lines + unheard
+
+    override fun isSending(line: ChatLine): Boolean = line in unheard
+
+    override fun canTalk(): Boolean = connected && synced && state != null && refusal == null && diceAlarm == null
+
+    override fun say(text: String): Boolean {
+        val clean = Chat.clean(text)
+        if (clean == null || !canTalk() || unheard.size >= Chat.MOST || !pace.take()) return false
+        val line = ChatLine(seat, Random.nextInt(), clean)
+        unheard += line
+        send(Msg.AskSay(line.ref, line.text))
+        listener?.onChanged()
+        return true
+    }
+
+    override fun react(face: Face): Boolean {
+        if (!canTalk() || !pace.take()) return false
+        send(Msg.AskReact(face.ordinal))
+        return true
+    }
+
     /** Tell the host this player is going for good. */
     fun leave() = send(Msg.Leave)
 
@@ -154,6 +188,11 @@ class GuestSession(
             is Msg.Happened -> onHappened(msg)
             is Msg.Table -> if (synced && sensible(msg.table)) table = msg.table
             is Msg.Links -> links = msg.links.filterKeys { it in 0 until SEATS }.mapValues { it.value.take(40) }
+            is Msg.Said -> if (synced) hear(msg.line)
+            is Msg.Reacted -> {
+                val face = Face.entries.getOrNull(msg.face)
+                if (face == null || !seated(msg.seat)) refused++ else listener?.onReacted(msg.seat, face)
+            }
             is Msg.Refused -> {
                 refusal = msg.why
                 transport.close()
@@ -201,7 +240,36 @@ class GuestSession(
         save()
         // A request for another game may have been lost with the old connection.
         if (wantsAgain && seat !in table.again) send(Msg.AskAgain(wantsAgainGame))
+        catchUp(msg.chat)
         advance()
+    }
+
+    // ------------------------------------------------------------ talking
+
+    private fun seated(seat: Int): Boolean = seat in 0 until SEATS && state?.inGame?.get(seat) == true
+
+    private fun fine(line: ChatLine): Boolean = seated(line.seat) && Chat.clean(line.text) == line.text
+
+    private fun hear(line: ChatLine) {
+        if (!fine(line)) {
+            refused++
+            return
+        }
+        if (lines.any { it.seat == line.seat && it.ref == line.ref }) return
+        unheard.removeAll { it.ref == line.ref && line.seat == seat }
+        lines = (lines + line).takeLast(Chat.KEEP)
+        listener?.onSaid(line)
+    }
+
+    /** Take the host's record of what was said, and send again whatever is not in it. */
+    private fun catchUp(record: List<ChatLine>) {
+        val before = lines.mapTo(HashSet()) { it.seat to it.ref }
+        lines = record.takeLast(Chat.KEEP).filter(::fine)
+        unheard.removeAll { mine -> lines.any { it.seat == seat && it.ref == mine.ref } }
+        for (line in unheard) send(Msg.AskSay(line.ref, line.text))
+        // Just started, this phone cannot tell what its player has already read.
+        if (caughtUp) lines.filter { it.seat to it.ref !in before }.forEach { listener?.onSaid(it) }
+        caughtUp = true
     }
 
     private fun hasSeat(s: GameState, you: Int): Boolean = you in 1 until SEATS && s.inGame[you] && !s.left[you]

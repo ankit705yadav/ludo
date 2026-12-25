@@ -42,8 +42,8 @@ abstract class IrohTransport internal constructor(
     protected var closed = false
         private set
 
-    /** Serve or dial until cancelled. */
-    internal abstract suspend fun serve(ep: Endpoint)
+    /** Serve or dial until cancelled. True asks to go on with a fresh endpoint. */
+    internal abstract suspend fun serve(ep: Endpoint): Boolean
 
     /** Hang up every line once its queue is empty, and wait for that. */
     protected abstract suspend fun finishLines()
@@ -98,9 +98,13 @@ abstract class IrohTransport internal constructor(
         var ep: Endpoint? = null
         try {
             mutableStatus.value = Status.Starting
-            ep = bindEndpoint(secretKey, log)
-            endpoint = ep
-            serve(ep)
+            while (true) {
+                ep = bindEndpoint(secretKey, log)
+                endpoint = ep
+                if (!serve(ep)) break
+                endpoint = null
+                shutDown(ep)
+            }
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {

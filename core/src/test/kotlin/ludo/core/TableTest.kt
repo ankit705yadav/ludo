@@ -12,6 +12,9 @@ import ludo.core.match.MemoryKeeper
 import ludo.core.match.Rng
 import ludo.core.match.SavedTable
 import ludo.core.match.TableSession
+import ludo.core.net.Chat
+import ludo.core.net.ChatLine
+import ludo.core.net.Face
 import ludo.core.net.MemoryHub
 import ludo.core.net.Msg
 import ludo.core.net.Names
@@ -22,6 +25,7 @@ import ludo.core.rules.Event
 import ludo.core.rules.GameState
 import ludo.core.rules.HOME
 import ludo.core.rules.Phase
+import ludo.core.rules.RULES_VERSION
 import ludo.core.rules.Rules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,10 +44,30 @@ class TableTest {
         lateinit var session: GuestSession
     }
 
+    /** Writes down what a phone would show. */
+    private class Ear(session: TableSession) : TableSession.Listener {
+        val heard = ArrayList<String>()
+
+        init {
+            session.listener = this
+        }
+
+        override fun onSaid(line: ChatLine) {
+            heard += "${line.seat}: ${line.text}"
+        }
+
+        override fun onReacted(seat: Int, face: Face) {
+            heard += "$seat $face"
+        }
+    }
+
     private class Table(guests: Int, start: Boolean = true, crookedHost: Boolean = false) {
         val net = MemoryHub()
         val hostKeeper = MemoryKeeper()
-        var host = HostSession(net.host, "host", "Hana", 42L, null, hostKeeper, forgery = if (crookedHost) Halves.SIXES else null)
+        var now = 0L
+        var host = HostSession(
+            net.host, "host", "Hana", 42L, null, hostKeeper, forgery = if (crookedHost) Halves.SIXES else null, clock = { now },
+        )
         val phones = (1..guests).map { Phone("g$it") }
         val rng = Rng(3)
 
@@ -57,9 +81,9 @@ class TableTest {
             }
         }
 
-        fun sitDown(p: Phone, version: Int = 1, cheat: Boolean = false) {
+        fun sitDown(p: Phone, version: Int = RULES_VERSION, cheat: Boolean = false) {
             p.line = net.guest(p.id)
-            p.session = GuestSession(p.line, "Name ${p.id}", p.keeper.saved, p.keeper, version, if (cheat) Halves.SIXES else null)
+            p.session = GuestSession(p.line, "Name ${p.id}", p.keeper.saved, p.keeper, version, if (cheat) Halves.SIXES else null) { now }
             p.line.connect()
         }
 
@@ -167,7 +191,7 @@ class TableTest {
     fun differentRulesDoNotPlay() {
         val t = Table(1, start = false)
         val odd = Phone("odd")
-        t.sitDown(odd, version = 2)
+        t.sitDown(odd, version = RULES_VERSION - 1)
         t.net.pump()
         assertEquals(Refusal.VERSION, odd.session.refusal)
         assertEquals("Name odd", t.host.versionClash)
@@ -536,6 +560,138 @@ class TableTest {
         assertEquals(1, t.host.state!!.toMove)
         t.play(30)
         t.assertClean()
+    }
+
+    // ------------------------------------------------------------------ talking
+
+    @Test
+    fun everyoneHearsWhatIsSaidInTheSameOrder() {
+        val t = Table(2)
+        val ears = t.sessions.map(::Ear)
+        assertTrue(t.phones[0].session.say("  shabash,\n yaar "))
+        assertTrue(t.phones[0].session.isSending(t.phones[0].session.chat.single()))
+        t.net.pump()
+        assertTrue(t.host.say("Nice"))
+        assertTrue(t.phones[1].session.react(Face.CLAP))
+        t.net.pump()
+        for (e in ears) assertEquals(listOf("1: shabash, yaar", "0: Nice", "2 CLAP"), e.heard)
+        for (s in t.sessions) assertEquals(t.host.chat, s.chat)
+        assertFalse(t.phones[0].session.isSending(t.phones[0].session.chat.first()))
+        t.play(20)
+        t.assertClean()
+    }
+
+    @Test
+    fun whoeverWasAwayCatchesUpOnce() {
+        val t = Table(2)
+        val away = t.phones[0]
+        val ear = Ear(away.session)
+        t.host.say("before")
+        t.net.pump()
+        t.net.drop(away.id)
+        t.host.say("while you were gone")
+        t.phones[1].session.react(Face.WOW)
+        t.net.pump()
+        away.line.connect()
+        t.net.pump()
+        // A face is of the moment and is not kept; words are.
+        assertEquals(listOf("0: before", "0: while you were gone"), ear.heard)
+        assertEquals(t.host.chat, away.session.chat)
+        // An app that was closed gets the record too, but nothing in it is news.
+        away.line.listener = null
+        t.net.drop(away.id)
+        t.sitDown(away)
+        val again = Ear(away.session)
+        t.net.pump()
+        assertEquals(emptyList<String>(), again.heard)
+        assertEquals(2, away.session.chat.size)
+        t.assertClean()
+    }
+
+    @Test
+    fun wordsLostWithTheConnectionAreSentAgainAndHeardOnce() {
+        val t = Table(2)
+        val p = t.phones[0]
+        val ears = t.sessions.map(::Ear)
+        // Said into a connection that then drops, at each point the words could be lost.
+        for (carried in 0..3) {
+            t.now += Chat.WINDOW_NANOS
+            assertTrue(p.session.say("try $carried"))
+            repeat(carried) { t.net.step() }
+            t.net.drop(p.id)
+            p.line.connect()
+            t.net.pump()
+            for (e in ears) assertEquals("try $carried", 1, e.heard.count { it == "1: try $carried" })
+            assertFalse(p.session.chat.any(p.session::isSending))
+        }
+        t.assertClean()
+    }
+
+    @Test
+    fun nobodyCanDrownOutTheTable() {
+        val t = Table(2)
+        val p = t.phones[0].session
+        repeat(Chat.MOST) { assertTrue(p.say("$it")) }
+        t.net.pump()
+        assertFalse(p.say("too much"))
+        assertFalse(p.react(Face.ANGRY))
+        t.now += Chat.WINDOW_NANOS
+        assertTrue(p.say("better"))
+        t.net.pump()
+        // A changed app that does not hold back is held back by the host.
+        repeat(100) { t.phones[1].line.send(Protocol.encode(Msg.AskSay(it, "spam"))) }
+        t.net.pump()
+        assertEquals(Chat.MOST * 2, t.host.chat.count { it.text == "spam" })
+        for (round in 1..20) {
+            t.now += Chat.WINDOW_NANOS
+            repeat(Chat.MOST) { assertTrue(t.host.say("$round $it")) }
+        }
+        t.net.pump()
+        assertEquals(Chat.KEEP, t.host.chat.size)
+        for (s in t.sessions) assertEquals(t.host.chat, s.chat)
+        t.assertClean()
+    }
+
+    @Test
+    fun improperTalkIsRefused() {
+        val t = Table(2)
+        val g = t.phones[0]
+        val bad = listOf(Msg.AskSay(1, ""), Msg.AskSay(2, "x".repeat(Chat.MAX + 1)), Msg.AskSay(3, "\u202Eevil"), Msg.AskReact(99), Msg.AskReact(-1))
+        for (m in bad) g.line.send(Protocol.encode(m))
+        t.net.pump()
+        assertEquals(bad.size, t.host.refused)
+        // Nor does a guest take it from a host. Seat 3 is empty.
+        val worse = listOf(Msg.Said(ChatLine(3, 1, "ghost")), Msg.Said(ChatLine(0, 1, "a\nb")), Msg.Reacted(3, 0), Msg.Reacted(0, 99))
+        for (m in worse) t.net.host.send(g.id, Protocol.encode(m))
+        t.net.pump()
+        assertEquals(worse.size, g.session.refused)
+        for (s in t.sessions) assertEquals(emptyList<ChatLine>(), s.chat)
+        assertFalse("no table yet", Table(1, start = false).host.say("hello"))
+    }
+
+    @Test
+    fun wordsAreMadeFitToShow() {
+        assertEquals("a b", Chat.clean(" a\t\n  b "))
+        assertNull(Chat.clean(" \u200B\u200D\n"))
+        assertEquals("evil", Chat.clean("\u202Eevil"))
+        // Joiners are part of the spelling in Hindi and in family emoji.
+        for (kept in listOf("\u0915\u094D\u200D\u0937", "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67")) assertEquals(kept, Chat.clean(kept))
+        val long = "x".repeat(Chat.MAX - 1) + "\uD83D\uDE00"
+        assertEquals(Chat.MAX - 1, Chat.clean(long)!!.length)
+        for (s in listOf(long, "x".repeat(Chat.MAX - 1) + " y", " a\n")) assertEquals(Chat.clean(s), Chat.clean(Chat.clean(s)!!))
+    }
+
+    @Test
+    fun aFullRecordFitsInOneMessage() {
+        val t = Table(3)
+        // Three bytes a letter, the most a line this long can take.
+        repeat(Chat.KEEP) {
+            t.now += Chat.WINDOW_NANOS
+            assertTrue(t.host.say("\u0915".repeat(Chat.MAX)))
+        }
+        val s = t.host.state!!
+        val full = Msg.Full(RULES_VERSION, s.matchId, 1, ludo.core.net.TableDto(emptyList()), SavedTable.of(s).state, s.hash(), t.host.chat)
+        assertTrue(Protocol.encode(full).size < 32 * 1024)
     }
 
     // -------------------------------------------------------------------- other

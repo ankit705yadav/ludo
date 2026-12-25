@@ -6,12 +6,14 @@ nothing to host.
 
 - **Create game** makes an invite you send through any chat app.
 - **Join game** takes the invite a friend sent.
-- **Pass and play** puts two to four players on one phone.
+- **Pass and play** puts two to four players on one phone. Lay it between you:
+  the die goes to the side of whoever's turn it is, and the far side is turned
+  round to face the players there.
 
 ## Install
 
 On each phone, open the
-[latest release](https://github.com/ankit705yadav/ludo/releases/latest),
+[latest release](https://github.com/ankit705yadav/ludo_P2P/releases/latest),
 download the APK and open it.
 
 Android will ask you to allow installing from that source the first time.
@@ -39,6 +41,12 @@ and is not coming back, the player who made the game can remove them.
 
 Tap the word **Connected** during a game to see how each phone is reached,
 directly or through a relay, and whether anything had to be repaired.
+
+**React** shows a face over your corner of everyone's board for a moment, and
+**Chat** sends a message. Both go through the phone that made the game, like
+the moves do, and nobody outside the table can read them. That phone keeps the
+last 40 messages in memory for anyone who was away; nothing said is written to
+disk, and it is gone when the app on that phone closes.
 
 All phones need the same version of the app. If they differ, the game says so
 and does not start.
@@ -175,7 +183,7 @@ when it falls behind.
 Two phones on either side of a rule change would disagree, so when you make one:
 
 1. raise `RULES_VERSION` in `GameState.kt`, which makes phones on different
-   versions refuse to play each other;
+   versions refuse to play each other (do the same if you change the messages);
 2. run `./gradlew :core:test` and copy the new value it prints into
    `DeterminismCheck.GOLDEN` in `core/.../match/Bot.kt`;
 3. install the new build on every phone.
@@ -195,7 +203,7 @@ The terminal player can also misbehave on purpose, to see the app refuse it:
 ```
 ./gradlew :peer:installDist
 peer/build/install/peer/bin/peer join <invite> --name Sly --cheat-dice
-peer/build/install/peer/bin/peer join <invite> --rules-version 2
+peer/build/install/peer/bin/peer join <invite> --rules-version 1
 ```
 
 Debug builds accept launch options that make the app play by itself, which is

@@ -69,12 +69,13 @@ class BoardLayout(size: Float, private val view: Int) {
     }
 
     fun nest(seat: Int, token: Int): Offset {
-        val d = 1.3f * cell
+        // One in each corner, clockwise from the top left.
+        val d = 1.36f * cell
         return yard(seat) + when (token) {
-            0 -> Offset(0f, -d)
-            1 -> Offset(d, 0f)
-            2 -> Offset(0f, d)
-            else -> Offset(-d, 0f)
+            0 -> Offset(-d, -d)
+            1 -> Offset(d, -d)
+            2 -> Offset(d, d)
+            else -> Offset(-d, d)
         }
     }
 

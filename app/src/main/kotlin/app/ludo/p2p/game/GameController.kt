@@ -22,10 +22,14 @@ import ludo.core.match.HostSession
 import ludo.core.match.LocalSession
 import ludo.core.match.Rng
 import ludo.core.match.TableSession
+import ludo.core.net.ChatLine
+import ludo.core.net.Face
 import ludo.core.rules.Effect
 import ludo.core.rules.GameState
+import ludo.core.rules.NOBODY
 import ludo.core.rules.Phase
 import ludo.core.rules.Rules
+import ludo.core.rules.SEATS
 import ludo.net.IrohGuestTransport
 import ludo.net.IrohHubTransport
 import ludo.net.IrohTransport
@@ -40,6 +44,9 @@ import kotlin.random.Random
 class TestScript(val stopAt: Int, val players: Int, seed: Long) {
     val rng = Rng(seed)
 }
+
+/** Something a player said, or a [face] they pulled, shown over their corner for [left] more nanoseconds. */
+class Bubble(val text: String, val face: Face?, var left: Long)
 
 /** The colours are who the players are when they share a phone. */
 val COLOUR_NAMES = listOf("Red", "Green", "Yellow", "Blue")
@@ -109,6 +116,13 @@ class GameController(
     /** Trying to connect for long enough that the player should be told why. */
     var stalled = false
         private set
+
+    /** Lines said by others since the chat was last open. */
+    var unread = 0
+        private set
+    private var chatIsOpen = false
+    private val bubbles = arrayOfNulls<Bubble>(SEATS)
+    private var poppedAt = 0L
 
     private var stagedSeq = -1
     private var wasIdle = true
@@ -229,7 +243,60 @@ class GameController(
         sfx.release()
     }
 
+    // --------------------------------------------------------- talking
+
+    fun bubble(seat: Int): Bubble? = bubbles[seat]
+
+    fun chatOpen(open: Boolean) {
+        chatIsOpen = open
+        unread = 0
+        revision++
+    }
+
+    override fun onSaid(line: ChatLine) {
+        // What is read in the chat need not be said again over the board.
+        if (!chatIsOpen) bubbles[line.seat] = Bubble(line.text, null, WORDS_NANOS)
+        if (line.seat != session.mySeat) {
+            if (!chatIsOpen) unread++
+            pop()
+        }
+        if (report) Log.i(TEST_TAG, "said seat=${line.seat} text=${line.text}")
+        revision++
+    }
+
+    override fun onReacted(seat: Int, face: Face) {
+        bubbles[seat] = Bubble("", face, FACE_NANOS)
+        if (seat != session.mySeat) pop()
+        if (report) Log.i(TEST_TAG, "reacted seat=$seat face=$face")
+        revision++
+    }
+
+    /** Once, however many lines arrive together after being away. */
+    private fun pop() {
+        val now = SystemClock.elapsedRealtime()
+        if (foreground && now - poppedAt > 200) sfx.play(Sfx.Sound.POP)
+        poppedAt = now
+    }
+
+    private fun ageBubbles(elapsed: Long) {
+        for (i in bubbles.indices) {
+            val b = bubbles[i] ?: continue
+            b.left -= elapsed
+            if (b.left > 0) continue
+            bubbles[i] = null
+            revision++
+        }
+    }
+
     // --------------------------------------------------------- playing
+
+    /** The seat the die is in front of: whoever's roll is being shown, or whoever is next. */
+    val dieHolder: Int
+        get() {
+            val s = session.state ?: return NOBODY
+            val shown = stage.dieSeat
+            return if (stage.isIdle && !stage.tumbling || shown == NOBODY) s.toMove else shown
+        }
 
     fun canRollNow(): Boolean = stage.isIdle && !stage.tumbling && session.canRoll()
 
@@ -252,6 +319,7 @@ class GameController(
     fun onFrame(elapsedNanos: Long) {
         val elapsed = elapsedNanos.coerceIn(0L, MAX_FRAME_NANOS)
         stage.onFrame(elapsed)
+        ageBubbles(elapsed)
         tick++
         if (stage.isIdle != wasIdle || stage.note !== shownNote || stage.dieSeat != shownSeat) {
             wasIdle = stage.isIdle
@@ -370,6 +438,8 @@ class GameController(
         private const val MAX_FRAME_NANOS = 50_000_000L
         private const val FORCED_PAUSE_NANOS = 380_000_000L
         private const val STALLED_AFTER_NANOS = 30_000_000_000L
+        private const val WORDS_NANOS = 4_500_000_000L
+        private const val FACE_NANOS = 2_600_000_000L
         private const val LINKS_EVERY_NANOS = 3_000_000_000L
 
         /** How long the connection is left open after the app leaves the screen. */

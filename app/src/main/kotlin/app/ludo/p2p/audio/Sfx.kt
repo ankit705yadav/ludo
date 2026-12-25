@@ -18,7 +18,7 @@ import kotlin.math.sin
  * at once with low latency.
  */
 class Sfx(context: Context) {
-    enum class Sound { RATTLE, LAND, HOP, CAPTURE, HOME, WIN }
+    enum class Sound { RATTLE, LAND, HOP, CAPTURE, HOME, WIN, POP }
 
     private val pool: SoundPool = SoundPool.Builder()
         .setMaxStreams(6)
@@ -81,6 +81,8 @@ class Sfx(context: Context) {
                 0.6 * exp(-t * 9.0) * tone(520.0 - 520.0 * t, t) + 0.8 * exp(-t * 14.0) * noise
             }
             Sound.HOME -> render(520) { t, _ -> bell(587.0, t) * 0.55 + (if (t > 0.11) bell(880.0, t - 0.11) * 0.6 else 0.0) }
+            // Someone spoke: a small bubble, rising.
+            Sound.POP -> render(110) { t, _ -> 0.5 * exp(-t * 38.0) * tone(480.0 + 2600.0 * t, t) }
             Sound.WIN -> render(1300) { t, _ ->
                 listOf(587.0, 740.0, 880.0, 1175.0).withIndex().sumOf { (i, hz) -> if (t < i * 0.15) 0.0 else 0.36 * bell(hz, t - i * 0.15) }
             }

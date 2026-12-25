@@ -20,9 +20,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import app.ludo.p2p.ui.Dyes
 import app.ludo.p2p.ui.Ink
-import ludo.core.rules.NOBODY
 import kotlin.math.abs
 import kotlin.math.sin
+
+/** The other side's saucer, while the die is across the board. */
+@Composable
+fun EmptySaucer(size: Dp, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val r = this.size.minDimension / 2
+        drawCircle(Ink.TableDeep, r * 0.94f, center)
+        drawCircle(Ink.TableLift, r * 0.88f, center, style = Stroke(r * 0.05f))
+    }
+}
 
 /**
  * The die in its saucer. The saucer takes the colour of whoever's turn it is,
@@ -47,9 +56,8 @@ fun DieView(controller: GameController, size: Dp, modifier: Modifier = Modifier)
             },
     ) {
         controller.tick
-        val state = controller.session.state
-        val seat = if (stage.isIdle && !stage.tumbling) state?.toMove?.takeIf { !state.isOver } ?: NOBODY else stage.dieSeat
-        val dye = Dyes.getOrNull(seat)
+        val over = stage.isIdle && controller.session.state?.isOver == true
+        val dye = if (over) null else Dyes.getOrNull(controller.dieHolder)
         val r = this.size.minDimension / 2
         drawCircle(dye?.deep ?: Ink.TableLift, r * 0.94f, center)
         drawCircle(dye?.base ?: Ink.TableLift, r * 0.86f, center)

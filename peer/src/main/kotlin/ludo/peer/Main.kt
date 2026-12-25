@@ -11,6 +11,8 @@ import ludo.core.match.MemoryKeeper
 import ludo.core.match.Rng
 import ludo.core.match.SavedTable
 import ludo.core.match.TableSession
+import ludo.core.net.ChatLine
+import ludo.core.net.Face
 import ludo.core.net.Protocol
 import ludo.core.rules.Effect
 import ludo.core.rules.GameState
@@ -44,8 +46,8 @@ import kotlin.system.exitProcess
  *     --rules-version N  claim to play by version N of the rules
  *     --cheat-dice       change its half of a roll after seeing the other half
  *
- * Typing `events N` moves the stopping point, `leave` leaves the game for good
- * and `quit` just goes away.
+ * Typing `events N` moves the stopping point, `say WORDS` speaks, `react N`
+ * pulls the Nth face, `leave` leaves the game for good and `quit` just goes away.
  */
 fun main(args: Array<String>) {
     val command = args.firstOrNull()
@@ -71,6 +73,8 @@ fun main(args: Array<String>) {
         val words = (readlnOrNull() ?: break).trim().split(' ')
         when (words[0]) {
             "events" -> words.getOrNull(1)?.toIntOrNull()?.let { player.stopAt = it }
+            "say" -> player.speak(words.drop(1).joinToString(" "))
+            "react" -> words.getOrNull(1)?.toIntOrNull()?.let(Face.entries::getOrNull)?.let(player::react)
             "leave" -> {
                 player.leave()
                 Thread.sleep(2_000)
@@ -158,11 +162,17 @@ private class Player(
                 sayState(state)
             }
 
+            override fun onSaid(line: ChatLine) = say("said seat=${line.seat} text=${line.text}")
+            override fun onReacted(seat: Int, face: Face) = say("reacted seat=$seat face=$face")
             override fun onChanged() = report()
         }
         table.execute { transport.connect() }
         table.scheduleWithFixedDelay(::tick, 20, 20, TimeUnit.MILLISECONDS)
     }
+
+    fun speak(text: String) = table.execute { if (!session.say(text)) say("not said") }
+
+    fun react(face: Face) = table.execute { if (!session.react(face)) say("not said") }
 
     fun leave() = table.execute {
         guest?.leave()

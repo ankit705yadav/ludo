@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +48,7 @@ import app.ludo.p2p.data.Mode
 import app.ludo.p2p.game.BoardView
 import app.ludo.p2p.game.COLOUR_NAMES
 import app.ludo.p2p.game.DieView
+import app.ludo.p2p.game.EmptySaucer
 import app.ludo.p2p.game.GameController
 import app.ludo.p2p.game.GameLoop
 import app.ludo.p2p.game.drawMark
@@ -134,6 +136,14 @@ private fun Table(controller: GameController, status: Status, onLeave: () -> Uni
     val local = controller.mode == Mode.LOCAL
     var details by rememberSaveable { mutableStateOf(false) }
     var removing by rememberSaveable { mutableStateOf(-1) }
+    var chatting by rememberSaveable { mutableStateOf(false) }
+    var draft by rememberSaveable { mutableStateOf("") }
+
+    if (chatting) {
+        BackHandler { chatting = false }
+        ChatPanel(controller, notice(controller), draft, onDraft = { draft = it }, onClose = { chatting = false })
+        return
+    }
 
     val blocking = controller.host?.let { h -> (h.suspect.takeIf { it > 0 } ?: h.waitingFor())?.takeIf(h::canRemove) }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -156,7 +166,7 @@ private fun Table(controller: GameController, status: Status, onLeave: () -> Uni
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // On a short screen the board gives up some width to what is round
             // it: two rows of plates, the die, a few lines of text, a link.
-            val around = if (blocking != null) 306.dp else 258.dp
+            val around = if (local) 326.dp else if (blocking != null) 306.dp else 258.dp
             val boardSize = minOf(maxWidth - 12.dp, maxHeight - around).coerceAtLeast(200.dp)
             // The plates and the die need their room even when the board is narrow.
             val rowWidth = maxOf(boardSize, minOf(maxWidth - 12.dp, 350.dp))
@@ -167,39 +177,49 @@ private fun Table(controller: GameController, status: Status, onLeave: () -> Uni
             ) {
                 // Each player's plate sits by the corner of the board that is theirs.
                 fun corner(n: Int) = (controller.viewSeat + n) % SEATS
-                Row(Modifier.width(rowWidth), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Plate(controller, corner(1), Alignment.Start)
-                    Plate(controller, corner(2), Alignment.End)
+                if (local) {
+                    // The phone lies between the players, so the far side is
+                    // theirs: turned round to face them, with its own saucer.
+                    Side(controller, corner(2), corner(1), Modifier.width(rowWidth).rotate(180f))
+                } else {
+                    Row(Modifier.width(rowWidth), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Plate(controller, corner(1), Alignment.Start)
+                        Plate(controller, corner(2), Alignment.End)
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.size(boardSize), contentAlignment = Alignment.Center) {
                     BoardView(controller)
                     if (state.isOver && controller.stage.isIdle) Result(controller, onLeave)
+                    CORNERS.forEachIndexed { n, where ->
+                        val seat = corner(n)
+                        controller.bubble(seat)?.let {
+                            val name = if (seat == session.mySeat) "You" else session.nameOf(seat)
+                            BubbleView(it, name, seat, Modifier.align(where).size(boardSize * 0.42f).padding(4.dp))
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier.width(rowWidth),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Plate(controller, corner(0), Alignment.Start)
-                    DieView(controller, 92.dp)
-                    Plate(controller, corner(3), Alignment.End)
+                if (local) {
+                    Side(controller, corner(0), corner(3), Modifier.width(rowWidth))
+                } else {
+                    Row(
+                        Modifier.width(rowWidth),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Plate(controller, corner(0), Alignment.Start)
+                        DieView(controller, 92.dp)
+                        Plate(controller, corner(3), Alignment.End)
+                    }
+                    NoticeText(notice(controller), alert = session.diceAlarm != null || session.waitingFor() != null)
                 }
-                Text(
-                    text = notice(controller),
-                    style = Type.Body,
-                    color = if (session.diceAlarm != null || session.waitingFor() != null) Ink.Alert else Ink.Ivory,
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 24.dp, vertical = 8.dp),
-                )
                 if (blocking != null) {
                     LinkButton("Remove ${session.nameOf(blocking)} from the game", onClick = { removing = blocking })
                 }
             }
         }
+        if (!local) TalkBar(controller, onChat = { chatting = true })
     }
 
     if (removing >= 0) {
@@ -215,6 +235,41 @@ private fun Table(controller: GameController, status: Status, onLeave: () -> Uni
             },
         )
     }
+}
+
+/** Where the yards are on screen, the viewer's own first and then clockwise. */
+private val CORNERS = listOf(Alignment.BottomStart, Alignment.TopStart, Alignment.TopEnd, Alignment.BottomEnd)
+
+/**
+ * One edge of a phone that is lying between its players: the plates of the two
+ * seats on that side, the die if it is with one of them, and what they need to
+ * know. [left] and [right] are as those players see it.
+ */
+@Composable
+private fun Side(controller: GameController, left: Int, right: Int, modifier: Modifier) {
+    controller.revision
+    val here = controller.dieHolder == left || controller.dieHolder == right
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Plate(controller, left, Alignment.Start)
+            if (here) DieView(controller, 92.dp) else EmptySaucer(92.dp)
+            Plate(controller, right, Alignment.End)
+        }
+        NoticeText(if (here) notice(controller) else happened(controller))
+    }
+}
+
+@Composable
+private fun NoticeText(text: String, alert: Boolean = false) {
+    Text(
+        text = text,
+        style = Type.Body,
+        color = if (alert) Ink.Alert else Ink.Ivory,
+        textAlign = TextAlign.Center,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+    )
 }
 
 /** One player by their corner: mark, name, tokens home, and whether they are here. */
@@ -268,7 +323,7 @@ private fun Plate(controller: GameController, seat: Int, side: Alignment.Horizon
 }
 
 @Composable
-private fun Mark(seat: Int, faded: Boolean = false) {
+internal fun Mark(seat: Int, faded: Boolean = false) {
     Canvas(Modifier.size(26.dp).alpha(if (faded) 0.45f else 1f)) {
         val r = size.minDimension / 2
         drawCircle(Ink.Cotton, r)
@@ -284,6 +339,24 @@ private fun ordinal(place: Int): String = when (place) {
     else -> "${place}th"
 }
 
+/** What was just seen on the board, in a sentence, or nothing. */
+private fun happened(controller: GameController): String {
+    val session = controller.session
+    if (session.state?.isOver == true && controller.stage.isIdle) return ""
+    val me = session.mySeat
+    fun name(seat: Int) = if (seat == me) "You" else session.nameOf(seat)
+    return when (val n = controller.stage.note) {
+        is Effect.RollVoid -> "A third 6 in a row. It counts for nothing."
+        is Effect.NoMove -> if (n.seat == me) "You have no move." else "${name(n.seat)} has no move."
+        is Effect.Captured ->
+            "${name(n.by)} sent ${if (n.seat == me) "your token" else "${name(n.seat)}'s token"} back."
+        is Effect.GotHome -> "${name(n.seat)} brought a token home."
+        is Effect.Placed -> if (n.seat == me) "You take ${ordinal(n.place)} place." else "${name(n.seat)} takes ${ordinal(n.place)} place."
+        is Effect.Retired -> "${name(n.seat)} left the game."
+        else -> ""
+    }
+}
+
 /** One line: what stops play, or what just happened, or whose move it is. */
 private fun notice(controller: GameController): String {
     val session = controller.session
@@ -297,16 +370,7 @@ private fun notice(controller: GameController): String {
     controller.guest?.suspect?.takeIf { it >= 0 }?.let { return "${name(it)}'s phone failed a dice check. The host has to remove them." }
 
     // Finish showing what happened before saying what it is waiting for.
-    val said = when (val n = stage.note) {
-        is Effect.RollVoid -> "A third 6 in a row. It counts for nothing."
-        is Effect.NoMove -> if (n.seat == me) "You have no move." else "${name(n.seat)} has no move."
-        is Effect.Captured ->
-            "${name(n.by)} sent ${if (n.seat == me) "your token" else "${name(n.seat)}'s token"} back."
-        is Effect.GotHome -> "${name(n.seat)} brought a token home."
-        is Effect.Placed -> if (n.seat == me) "You take ${ordinal(n.place)} place." else "${name(n.seat)} takes ${ordinal(n.place)} place."
-        is Effect.Retired -> "${name(n.seat)} left the game."
-        else -> ""
-    }
+    val said = happened(controller)
     if (!stage.isIdle) return said
 
     val away = session.waitingFor()

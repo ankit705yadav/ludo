@@ -31,6 +31,10 @@ private val Sections = listOf(
     "Playing with friends" to "Tap Create game and send the invite through any chat app. " +
         "Up to three friends copy it, open this app, tap Join game and then Paste invite. " +
         "When everyone is in, whoever made the game starts it. Their phone runs the table, so it has to stay on.",
+    "Talking" to "In a game with friends, React shows a face over your corner of everyone's board and Chat sends a message. " +
+        "Only the players at the table see them, and they are not kept once the game is closed.",
+    "Pass and play" to "Lay the phone between you. The die goes to the side of whoever's turn it is, " +
+        "and the far side is turned round for the players sitting there.",
     "If someone goes away" to "The game waits for them and carries on when they are back. " +
         "Leaving with the Leave button is for good: that player takes the last place and the others play on.",
     "The dice" to "Every roll is made by two phones together, half each, and every phone checks it. " +

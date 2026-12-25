@@ -23,6 +23,15 @@ class IrohGuestTransport(
     @Volatile
     private var line: Line? = null
 
+    /** Tries in a row that came to nothing. */
+    @Volatile
+    private var attempt = 0
+
+    override fun connect() {
+        attempt = 0
+        super.connect()
+    }
+
     override fun send(frame: ByteArray) {
         line?.send(frame)
     }
@@ -33,10 +42,9 @@ class IrohGuestTransport(
         status.first { it !is Status.Connected }
     }
 
-    internal override suspend fun serve(ep: Endpoint) {
+    internal override suspend fun serve(ep: Endpoint): Boolean {
         val ticketAddr = EndpointTicket.fromString(invite).endpointAddr()
         val hostId = ticketAddr.id()
-        var attempt = 0
         while (!closed) {
             mutableStatus.value = Status.Dialing(attempt)
             // The relay named in a ticket goes stale if the host moves to a
@@ -54,7 +62,7 @@ class IrohGuestTransport(
                     val since = System.nanoTime()
                     talk(Line(conn, stream, log))
                     (System.nanoTime() - since) / 1_000_000
-                } ?: 0L
+                } ?: 0L.also { log("no answer (attempt $attempt${if (lookup) ", by lookup" else ""})") }
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -64,7 +72,14 @@ class IrohGuestTransport(
             // A line that lasted is a fresh start; one that died at once is another failed try.
             attempt = if (lasted > STABLE_MS) 0 else attempt + 1
             if (!closed) delay(backoffMs(attempt))
+            // A run of failures may be this end's doing: an endpoint can hold on
+            // to a way to the host that no longer works. A new one starts clean.
+            if (attempt > 0 && attempt % TRIES_PER_ENDPOINT == 0) {
+                log("starting over after $attempt tries")
+                return true
+            }
         }
+        return false
     }
 
     private suspend fun talk(open: Line) {
@@ -85,6 +100,7 @@ class IrohGuestTransport(
     private companion object {
         const val DIAL_TIMEOUT_MS = 4_000L
         const val LOOKUP_TIMEOUT_MS = 8_000L
+        const val TRIES_PER_ENDPOINT = 4
         const val STABLE_MS = 5_000L
     }
 }

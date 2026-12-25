@@ -1,9 +1,13 @@
 package ludo.core.match
 
 import ludo.core.dice.FairDice
+import ludo.core.net.Chat
+import ludo.core.net.ChatLine
+import ludo.core.net.Face
 import ludo.core.net.HubTransport
 import ludo.core.net.Msg
 import ludo.core.net.Names
+import ludo.core.net.Pace
 import ludo.core.net.PlayerDto
 import ludo.core.net.Protocol
 import ludo.core.net.Refusal
@@ -17,6 +21,7 @@ import ludo.core.rules.RULES_VERSION
 import ludo.core.rules.Rules
 import ludo.core.rules.SEATS
 import ludo.core.rules.SEAT_HOST
+import kotlin.random.Random
 
 /**
  * The host's phone, which is the hub. It decides who sits down, puts every
@@ -33,13 +38,20 @@ class HostSession(
     /** Only ever different in a test. */
     private val rulesVersion: Int = RULES_VERSION,
     private val forgery: Forgery? = null,
+    private val clock: () -> Long = System::nanoTime,
 ) : TableSession(), HubTransport.Listener {
 
-    private class Member(val id: String, var name: String, var seat: Int, var here: Boolean, var link: String? = null)
+    private inner class Member(val id: String, var name: String, var seat: Int, var here: Boolean, var link: String? = null) {
+        // Their own phone holds them to half of this. What it let through can
+        // still arrive in a bunch, and only a changed app sends more.
+        val pace = Pace(Chat.MOST * 2, Chat.WINDOW_NANOS, clock)
+    }
 
     val matchId: Long = saved?.matchId ?: matchId
     private val members = ArrayList<Member>()
     private val asked = LinkedHashSet<Int>()
+    private val lines = ArrayList<ChatLine>()
+    private val myPace = Pace(Chat.MOST, Chat.WINDOW_NANOS, clock)
     private var closed = false
 
     /** The seat whose phone broke the dice rules. Nothing moves until it is removed. */
@@ -111,6 +123,24 @@ class HostSession(
         if (state?.isOver != true) return
         asked += SEAT_HOST
         againIfAgreed()
+    }
+
+    override val chat: List<ChatLine> get() = lines
+
+    override fun canTalk(): Boolean = state != null && !closed
+
+    override fun say(text: String): Boolean {
+        val clean = Chat.clean(text)
+        if (clean == null || !canTalk() || !myPace.take()) return false
+        spread(ChatLine(SEAT_HOST, Random.nextInt(), clean))
+        listener?.onChanged()
+        return true
+    }
+
+    override fun react(face: Face): Boolean {
+        if (!canTalk() || !myPace.take()) return false
+        spread(SEAT_HOST, face)
+        return true
     }
 
     /** True for a player the host may remove: one who is away, or one whose dice failed. */
@@ -187,6 +217,11 @@ class HostSession(
                     asked += m.seat
                     againIfAgreed()
                 }
+            }
+            is Msg.AskSay -> onSay(m, msg)
+            is Msg.AskReact -> {
+                val face = Face.entries.getOrNull(msg.face)
+                if (face == null || state == null) refused++ else if (m.pace.take()) spread(m.seat, face)
             }
             Msg.Leave -> depart(m)
             else -> refused++
@@ -271,6 +306,28 @@ class HostSession(
         // Chosen while something else was on its way to them: they will see it and choose again.
         if (s != null && msg.seq < s.seq) return
         if (s == null || msg.seq != s.seq || suspect != NOBODY || !happen(Event.Move(m.seat, msg.token))) refused++
+    }
+
+    private fun onSay(m: Member, msg: Msg.AskSay) {
+        if (state == null || Chat.clean(msg.text) != msg.text) {
+            refused++
+            return
+        }
+        // Sent again because the first answer was lost with the connection.
+        if (lines.any { it.seat == m.seat && it.ref == msg.ref }) return
+        if (m.pace.take()) spread(ChatLine(m.seat, msg.ref, msg.text))
+    }
+
+    private fun spread(line: ChatLine) {
+        lines += line
+        if (lines.size > Chat.KEEP) lines.removeAt(0)
+        tell(Msg.Said(line))
+        listener?.onSaid(line)
+    }
+
+    private fun spread(seat: Int, face: Face) {
+        tell(Msg.Reacted(seat, face.ordinal))
+        listener?.onReacted(seat, face)
     }
 
     private fun accuse(m: Member, what: String) {
@@ -392,7 +449,7 @@ class HostSession(
 
     private fun sendFull(m: Member) {
         val s = state
-        sendTo(m, Msg.Full(rulesVersion, matchId, m.seat, table(), s?.toDto(), s?.hash() ?: 0L))
+        sendTo(m, Msg.Full(rulesVersion, matchId, m.seat, table(), s?.toDto(), s?.hash() ?: 0L, lines.toList()))
     }
 
     private fun save() {
