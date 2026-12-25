@@ -1,0 +1,227 @@
+# Ludo P2P
+
+Ludo for two to four friends on Android. Everyone plays on their own phone,
+anywhere on the internet, phone to phone. There is no account, no backend and
+nothing to host.
+
+- **Create game** makes an invite you send through any chat app.
+- **Join game** takes the invite a friend sent.
+- **Pass and play** puts two to four players on one phone.
+
+## Install
+
+After a build (see below) the app is at
+`app/build/outputs/apk/debug/app-debug.apk`, or, once you have made a signing
+key, at `app/build/outputs/apk/release/app-release.apk`. Copy it to a phone and
+open it, or with the phone attached:
+
+```
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+Android will ask you to allow installing from that source the first time.
+It needs Android 8.0 or newer.
+
+## Starting a game with friends
+
+1. One of you taps **Create game**, then **Share invite**, sends the message
+   through any chat app, and comes back to the game.
+2. The others copy that whole message, open the app, tap **Join game** and
+   then **Paste invite**. The same invite works for all of them.
+3. When everyone is listed, whoever made the game taps **Start game**. Nobody
+   can join after that. Two players sit opposite each other.
+
+The phone that made the game runs the table, so nothing moves while it is
+away. Anyone else can switch apps, lose signal or have the app closed: play
+goes on until it is their turn, and then the table waits. The game is saved
+after every event, so everyone comes back to the same position, even to the
+same roll if one was under way.
+
+**Leave** is different from going away. It is for good: that player's tokens
+come off the board, they take the last free place, and the others play on. If
+the player who made the game leaves, it ends for everyone. If someone has gone
+and is not coming back, the player who made the game can remove them.
+
+Tap the word **Connected** during a game to see how each phone is reached,
+directly or through a relay, and whether anything had to be repaired.
+
+All phones need the same version of the app. If they differ, the game says so
+and does not start.
+
+## The rules it plays
+
+1. Four tokens each. A token leaves the yard only on a 6, onto its start square.
+2. A turn is one roll and then one move of one token by exactly that number.
+3. Landing on another colour sends every token it has there back to its yard,
+   except on the four start squares and the four star squares, which are safe.
+   There are no blocks: tokens pass and share freely.
+4. A 6, a capture, or a token reaching home earns another roll: one, however
+   many of those happened. A third 6 in a row counts for nothing and ends the
+   turn.
+5. Home needs the exact number.
+6. If you can move you must. A single possible move is played for you, and
+   with none the turn passes.
+7. Whoever has all four home takes the next place, without another roll, and
+   the others play on until one is left. In the next game the first turn moves
+   on one seat.
+
+They are all in `core/src/main/kotlin/ludo/core/rules/Rules.kt`.
+
+## What "no servers" means here
+
+Phones talk to each other, encrypted end to end, using
+[iroh](https://www.iroh.computer/). Nothing about a game is stored anywhere but
+on the phones. Two pieces of public infrastructure, run by the iroh project and
+free to use, help the phones find each other:
+
+- an address lookup, so a phone can be found from the ID in the invite;
+- relay servers, which introduce the phones and carry the encrypted traffic
+  for pairs of networks where a direct link cannot be made.
+
+Those public relays are rate-limited and come with no uptime promise. That is
+fine for games between friends. Anything bigger should run its own; the place
+to change that is `bindEndpoint()` in `net/src/main/kotlin/ludo/net/IrohCommon.kt`.
+
+## Why nobody can rig the dice
+
+With no server to roll, each roll is made by two phones, half each:
+
+1. The roller picks 32 random bytes and publishes only their SHA-256.
+2. The witness, which is the host's phone, or a guest's when the host is
+   rolling, answers with 32 random bytes of its own.
+3. The roller opens its half. The die is worked out from a hash of both.
+
+The roller fixed its half before seeing the other, and the witness chose
+without knowing the roller's, so neither could steer the number. Every phone
+checks every step. Both halves are on disk before they are sent, so closing the
+app does not buy a second try. If a check fails, play stops and the app says so.
+
+What this does not cover:
+
+- **Two phones working together.** If the roller and the witness are in league
+  they can agree on a number.
+- **Rolls made while a phone was away.** On returning it takes the state from
+  the host's phone. It checks the last roll if it had a part in it, but not the
+  ones it missed.
+- **A doctored host that pretends a witness went away** and asks another phone.
+  A witness that is still connected notices. One that really was cut off cannot
+  tell whether its half had arrived.
+- **Refusing to finish.** A doctored phone can stall a roll it does not like.
+  It gains nothing: the roll stays the same until it is opened or the player
+  is gone.
+
+## Building
+
+You need the Android SDK (platform 37.2, build-tools 36 or newer) and JDK 21
+or newer. The project pins JDK 25 in `mise.toml`; with
+[mise](https://mise.jdx.dev) installed, `mise install` fetches it. Otherwise
+point `JAVA_HOME` at any JDK from 21 up.
+
+```
+./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
+./gradlew :app:assembleRelease -PsplitAbis   # one smaller APK per processor type
+```
+
+Most of the download is iroh's native library, once per processor type.
+
+### Signing
+
+Without a key the release build comes out unsigned, and Android will not
+install it. To make a key:
+
+```
+keytool -genkeypair -keystore release.jks -storetype PKCS12 -alias ludo \
+        -keyalg RSA -keysize 4096 -validity 10950 -dname "CN=Ludo P2P"
+```
+
+and name it in `keystore.properties` in the project root:
+
+```
+storeFile=release.jks
+storePassword=...
+keyAlias=ludo
+keyPassword=...
+```
+
+Neither file belongs in version control. **Keep a copy of both somewhere
+safe**: Android only updates an installed app with one signed by the same key.
+
+## How it is put together
+
+| Module | What is in it |
+|---|---|
+| `core` | Plain Kotlin, no Android. The board, the rules, the dice, the messages, and each phone's side of the conversation. |
+| `net` | The connections, on top of iroh. Plain Kotlin, so it runs on a computer too. |
+| `app` | The Android app: screens, drawing, touch, sound, storage. |
+| `peer` | A player with no screen that runs in a terminal, for testing network play. |
+
+The host's phone is the hub: each guest has one connection, to it. Guests ask;
+the host checks, applies, numbers and announces each event with a hash of the
+state it leaves. Every phone runs the event through the same rules and
+compares. A guest refuses an event that breaks the rules, and if its state ever
+differs it takes the host's and counts a repair. That count should stay at zero.
+
+On screen, the match and the picture of it are separate. The state changes at
+once; `app/.../game/Stage.kt` plays the moves one after another and hurries
+when it falls behind.
+
+### Choices worth knowing about
+
+- The host needs a guest to witness its rolls, so with every guest away the
+  table waits even on the host's own turn.
+- Players who are away from the lobby when the game starts are left out.
+- State is written to disk on the main thread before anything is sent. It
+  costs a few milliseconds and is what makes a killed app come back honest.
+- The first player to leave places lowest.
+
+### Changing the rules
+
+Two phones on either side of a rule change would disagree, so when you make one:
+
+1. raise `RULES_VERSION` in `GameState.kt`, which makes phones on different
+   versions refuse to play each other;
+2. run `./gradlew :core:test` and copy the new value it prints into
+   `DeterminismCheck.GOLDEN` in `core/.../match/Bot.kt`;
+3. install the new build on every phone.
+
+## Tests
+
+```
+./gradlew :core:test                       # rules, dice, and whole tables over a pretend network
+./gradlew :app:testDebugUnitTest           # what is drawn ends up where the match is
+./gradlew :app:connectedDebugAndroidTest   # the same fixed games on an attached device
+scripts/table-test.sh                      # a real four-player network game; see the top of the script
+PEER_HOSTS=1 scripts/table-test.sh         # the same with the computer hosting
+```
+
+The terminal player can also misbehave on purpose, to see the app refuse it:
+
+```
+./gradlew :peer:installDist
+peer/build/install/peer/bin/peer join <invite> --name Sly --cheat-dice
+peer/build/install/peer/bin/peer join <invite> --rules-version 2
+```
+
+Debug builds accept launch options that make the app play by itself, which is
+what the script uses. Release builds ignore them.
+
+```
+adb shell am start -n app.ludo.p2p/.MainActivity --es test host --ei players 4 --ei events 200 --el seed 7
+adb logcat -s LUDO_TEST
+```
+
+## Known limits
+
+- The host's phone has to stay on and in the app. Android closes the
+  connections of an app that has been in the background for a while.
+- The public relays can be slow or briefly unavailable. The game keeps
+  retrying and says so.
+- A player who taps Leave while offline cannot tell the others. They show as
+  away until the host removes them. In the same way, guests who were offline
+  when the host left are not told, and see it as away.
+- An invite stays tied to the phone that made it. If you end a game and create
+  another, the old invite leads to the new one.
+- Invite links (`ludo://join/...`) open the app where the chat app makes them
+  tappable. Many do not, which is why copy and paste is the main route.
+- No computer opponents and no matchmaking with strangers.

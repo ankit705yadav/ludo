@@ -1,0 +1,403 @@
+package ludo.core.match
+
+import ludo.core.dice.FairDice
+import ludo.core.net.HubTransport
+import ludo.core.net.Msg
+import ludo.core.net.Names
+import ludo.core.net.PlayerDto
+import ludo.core.net.Protocol
+import ludo.core.net.Refusal
+import ludo.core.net.TableDto
+import ludo.core.net.toDto
+import ludo.core.net.toState
+import ludo.core.rules.Event
+import ludo.core.rules.NOBODY
+import ludo.core.rules.Phase
+import ludo.core.rules.RULES_VERSION
+import ludo.core.rules.Rules
+import ludo.core.rules.SEATS
+import ludo.core.rules.SEAT_HOST
+
+/**
+ * The host's phone, which is the hub. It decides who sits down, puts every
+ * event in order, and tells everyone what happened. It has no say in the dice
+ * beyond its own half: see [FairDice].
+ */
+class HostSession(
+    private val hub: HubTransport,
+    private val myId: String,
+    myName: String,
+    matchId: Long,
+    saved: SavedTable?,
+    private val keeper: Keeper,
+    /** Only ever different in a test. */
+    private val rulesVersion: Int = RULES_VERSION,
+    private val forgery: Forgery? = null,
+) : TableSession(), HubTransport.Listener {
+
+    private class Member(val id: String, var name: String, var seat: Int, var here: Boolean, var link: String? = null)
+
+    val matchId: Long = saved?.matchId ?: matchId
+    private val members = ArrayList<Member>()
+    private val asked = LinkedHashSet<Int>()
+    private var closed = false
+
+    /** The seat whose phone broke the dice rules. Nothing moves until it is removed. */
+    var suspect = NOBODY
+        private set
+
+    /** Someone was turned away because their app plays by different rules. */
+    var versionClash: String? = null
+        private set
+
+    init {
+        val old = saved?.players.orEmpty()
+        if (old.isEmpty()) {
+            members += Member(myId, Names.clean(myName), NOBODY, here = true)
+        } else {
+            old.mapTo(members) { Member(it.id, it.name, it.seat, here = it.id == myId) }
+        }
+        state = saved?.state?.toState()
+        diceFailures = saved?.diceFailures ?: 0
+        hub.listener = this
+        save()
+        // A roll may have been waiting for this phone when it was closed.
+        advance()
+    }
+
+    override val mySeat: Int get() = if (state == null) NOBODY else SEAT_HOST
+
+    override val players: List<Player> get() = members.map { Player(it.seat, it.name, it.here, it.link) }
+
+    override val again: Set<Int> get() = asked
+
+    val canStart: Boolean get() = state == null && members.count { it.here } >= 2
+
+    /** Seat everyone who is here and begin. Whoever is away right now is left out. */
+    fun start(): Boolean {
+        if (!canStart) return false
+        members.removeAll { !it.here }
+        val seats = Rules.seatsFor(members.size)
+        members.forEachIndexed { i, m -> m.seat = seats[i] }
+        state = Rules.newMatch(matchId, seats)
+        versionClash = null
+        save()
+        for (m in guests()) sendFull(m)
+        listener?.onChanged()
+        return true
+    }
+
+    override fun canRoll(): Boolean {
+        val s = state ?: return false
+        return s.phase == Phase.ROLL && s.toMove == SEAT_HOST && suspect == NOBODY && findWitness() != null
+    }
+
+    override fun roll(): Boolean {
+        if (!canRoll()) return false
+        val s = state!!
+        val roll = s.roll + 1
+        val kept = keeper.half(HalfKind.SECRET)?.takeIf { it.matchId == matchId && it.roll == roll }
+        val mine = kept ?: Halves.fresh().let { Half(matchId, roll, FairDice.commitTo(it), it) }
+        if (kept == null) keeper.keep(HalfKind.SECRET, mine)
+        return happen(Event.Commit(SEAT_HOST, roll, mine.commit, findWitness()!!))
+    }
+
+    override fun canMove(): Boolean =
+        state?.let { it.phase == Phase.MOVE && it.toMove == SEAT_HOST } == true && suspect == NOBODY
+
+    override fun move(token: Int): Boolean = canMove() && happen(Event.Move(SEAT_HOST, token))
+
+    override fun askAgain() {
+        if (state?.isOver != true) return
+        asked += SEAT_HOST
+        againIfAgreed()
+    }
+
+    /** True for a player the host may remove: one who is away, or one whose dice failed. */
+    fun canRemove(seat: Int): Boolean {
+        val s = state ?: return false
+        if (seat == SEAT_HOST || seat !in 0 until SEATS || !s.inGame[seat] || s.left[seat]) return false
+        return seat == suspect || !isHere(seat)
+    }
+
+    fun remove(seat: Int): Boolean {
+        if (!canRemove(seat)) return false
+        val m = members.first { it.seat == seat }
+        if (m.here) sendTo(m, Msg.Refused(Refusal.REMOVED))
+        depart(m)
+        return true
+    }
+
+    /** End the game for everyone. */
+    fun closeTable() {
+        if (closed) return
+        closed = true
+        for (m in guests()) sendTo(m, Msg.Refused(Refusal.HOST_LEFT))
+    }
+
+    /** What the transport says about each line, by peer ID, for the connection details. */
+    fun setLinks(paths: Map<String, String>) {
+        var changed = false
+        for (m in guests()) {
+            val now = if (m.here) paths[m.id] else null
+            if (m.link != now) changed = true
+            m.link = now
+        }
+        if (!changed || state == null) return
+        val msg = Msg.Links(guests().mapNotNull { m -> m.link?.let { m.seat to it } }.toMap())
+        for (m in guests()) sendTo(m, msg)
+    }
+
+    // ------------------------------------------------------- the guests
+
+    override fun onConnected(peer: String) {
+        // Nothing is said until they have introduced themselves.
+    }
+
+    override fun onDisconnected(peer: String) {
+        val m = member(peer) ?: return
+        if (!m.here) return
+        m.here = false
+        m.link = null
+        tellTable()
+        advance()
+        listener?.onChanged()
+    }
+
+    override fun onMessage(peer: String, frame: ByteArray) {
+        if (closed) return
+        val msg = Protocol.decode(frame)
+        if (msg is Msg.Hello) {
+            onHello(peer, msg)
+            return
+        }
+        val m = member(peer)?.takeIf { it.here }
+        if (msg == null || m == null) {
+            refused++
+            return
+        }
+        when (msg) {
+            is Msg.AskCommit -> onCommit(m, msg)
+            is Msg.AskNonce -> onNonce(m, msg)
+            is Msg.AskReveal -> onReveal(m, msg)
+            is Msg.AskMove -> onMove(m, msg)
+            is Msg.AskAgain -> {
+                val s = state
+                if (s != null && s.isOver && msg.game == s.game && s.inGame[m.seat] && !s.left[m.seat]) {
+                    asked += m.seat
+                    againIfAgreed()
+                }
+            }
+            Msg.Leave -> depart(m)
+            else -> refused++
+        }
+        listener?.onChanged()
+    }
+
+    private fun onHello(peer: String, msg: Msg.Hello) {
+        val name = Names.clean(msg.name)
+        val known = member(peer)
+        val s = state
+        val why = when {
+            peer == myId -> Refusal.FULL
+            msg.v != rulesVersion -> {
+                versionClash = known?.name ?: name
+                Refusal.VERSION
+            }
+            s == null -> if (known == null && !makeRoom()) Refusal.FULL else null
+            known == null -> Refusal.STARTED
+            s.left[known.seat] -> Refusal.REMOVED
+            else -> null
+        }
+        if (why != null) {
+            hub.send(peer, Protocol.encode(Msg.Refused(why)))
+            hub.drop(peer)
+            listener?.onChanged()
+            return
+        }
+        val m = known ?: Member(peer, name, NOBODY, here = false).also { members += it }
+        m.name = name
+        m.here = true
+        if (s != null && msg.matchId == matchId && msg.seq == s.seq && msg.hash != s.hash()) repairs++
+        save()
+        sendFull(m)
+        tellTable(except = m)
+        advance()
+        listener?.onChanged()
+    }
+
+    /** In the lobby a new arrival may take the chair of someone who wandered off. */
+    private fun makeRoom(): Boolean {
+        if (members.size < SEATS) return true
+        val gone = members.firstOrNull { !it.here } ?: return false
+        members.remove(gone)
+        return true
+    }
+
+    private fun onCommit(m: Member, msg: Msg.AskCommit) {
+        val s = state
+        if (s == null || m.seat == suspect) {
+            refused++
+            return
+        }
+        if (msg.roll == s.roll && s.toMove == m.seat && (s.phase == Phase.NONCE || s.phase == Phase.REVEAL)) {
+            // The same one again is only an echo from before a drop.
+            if (msg.commit != s.commit) accuse(m, "${m.name}'s phone tried to start the same roll twice.")
+            return
+        }
+        if (suspect != NOBODY || !happen(Event.Commit(m.seat, msg.roll, msg.commit, SEAT_HOST))) refused++
+    }
+
+    private fun onNonce(m: Member, msg: Msg.AskNonce) {
+        val s = state
+        if (s == null || s.witness != m.seat || !happen(Event.Nonce(msg.roll, msg.nonce))) refused++
+    }
+
+    private fun onReveal(m: Member, msg: Msg.AskReveal) {
+        val s = state
+        if (s == null || s.toMove != m.seat || s.phase != Phase.REVEAL || msg.roll != s.roll || m.seat == suspect) {
+            refused++
+            return
+        }
+        if (!FairDice.opens(s.commit, msg.secret)) {
+            accuse(m, "${m.name}'s phone changed its half of the roll after seeing the other half.")
+            return
+        }
+        happen(Event.Reveal(msg.roll, msg.secret))
+    }
+
+    private fun onMove(m: Member, msg: Msg.AskMove) {
+        val s = state
+        // Chosen while something else was on its way to them: they will see it and choose again.
+        if (s != null && msg.seq < s.seq) return
+        if (s == null || msg.seq != s.seq || suspect != NOBODY || !happen(Event.Move(m.seat, msg.token))) refused++
+    }
+
+    private fun accuse(m: Member, what: String) {
+        suspect = m.seat
+        diceFailures++
+        diceAlarm = what
+        save()
+        tellTable()
+    }
+
+    /** They tapped Leave, or the host removed them. */
+    private fun depart(m: Member) {
+        m.here = false
+        m.link = null
+        if (state == null) {
+            members.remove(m)
+        } else {
+            if (suspect == m.seat) {
+                suspect = NOBODY
+                diceAlarm = null
+            }
+            asked -= m.seat
+            happen(Event.Retire(m.seat))
+        }
+        hub.drop(m.id)
+        save()
+        tellTable()
+        againIfAgreed()
+        listener?.onChanged()
+    }
+
+    private fun againIfAgreed() {
+        val s = state
+        if (s != null && s.isOver && asked.isNotEmpty()) {
+            val seated = (0 until SEATS).filter { s.inGame[it] && !s.left[it] }
+            if (seated.size >= 2 && asked.containsAll(seated)) {
+                asked.clear()
+                happen(Event.NewGame)
+            }
+        }
+        tellTable()
+        listener?.onChanged()
+    }
+
+    // -------------------------------------------------------- the game
+
+    /** Apply an event, put it on disk, and only then tell everyone. */
+    private fun happen(event: Event): Boolean {
+        if (!applyAndTell(event)) return false
+        advance()
+        listener?.onChanged()
+        return true
+    }
+
+    private fun applyAndTell(event: Event): Boolean {
+        val outcome = Rules.apply(state ?: return false, event) ?: return false
+        state = outcome.state
+        save()
+        tell(Msg.Happened(outcome.state.seq, event, outcome.state.hash()))
+        listener?.onEffects(outcome.effects, outcome.state)
+        return true
+    }
+
+    /** Do whatever the roll in flight is waiting for from this phone. */
+    private fun advance() {
+        while (!closed) {
+            val s = state ?: return
+            val next = when {
+                s.phase == Phase.NONCE && s.witness == SEAT_HOST -> Event.Nonce(s.roll, myNonce(s.roll, s.commit))
+                s.phase == Phase.NONCE && !isHere(s.witness) -> Event.Witness(s.roll, findWitness() ?: return)
+                s.phase == Phase.REVEAL && s.toMove == SEAT_HOST -> {
+                    val mine = keeper.half(HalfKind.SECRET)?.takeIf { it.matchId == matchId && it.roll == s.roll } ?: return
+                    if (forgery != null) {
+                        val forged = Event.Reveal(s.roll, forgery.invoke(s.nonce, matchId, s.roll))
+                        tell(Msg.Happened(s.seq + 1, forged, 0L))
+                        return
+                    }
+                    Event.Reveal(s.roll, mine.half)
+                }
+                else -> return
+            }
+            if (!applyAndTell(next)) return
+        }
+    }
+
+    private fun myNonce(roll: Int, commit: String): String {
+        keeper.half(HalfKind.NONCE)?.takeIf { it.matchId == matchId && it.roll == roll && it.commit == commit }?.let { return it.half }
+        val fresh = Halves.fresh()
+        keeper.keep(HalfKind.NONCE, Half(matchId, roll, commit, fresh))
+        return fresh
+    }
+
+    private fun findWitness(): Int? {
+        val s = state ?: return null
+        return (1 until SEATS).firstOrNull { Rules.mayWitness(s, SEAT_HOST, it) && isHere(it) }
+    }
+
+    // --------------------------------------------------------- telling
+
+    private fun member(id: String): Member? = members.firstOrNull { it.id == id && id != myId }
+
+    private fun guests(): List<Member> = members.filter { it.id != myId }
+
+    private fun table() = TableDto(members.map { PlayerDto(it.seat, it.name, it.here) }, asked.toList(), suspect)
+
+    private fun sendTo(m: Member, msg: Msg) {
+        if (m.here) hub.send(m.id, Protocol.encode(msg))
+    }
+
+    private fun tell(msg: Msg) {
+        val frame = Protocol.encode(msg)
+        for (m in guests()) if (m.here) hub.send(m.id, frame)
+    }
+
+    private fun tellTable(except: Member? = null) {
+        val msg = Msg.Table(table())
+        for (m in guests()) if (m !== except) sendTo(m, msg)
+    }
+
+    private fun sendFull(m: Member) {
+        val s = state
+        sendTo(m, Msg.Full(rulesVersion, matchId, m.seat, table(), s?.toDto(), s?.hash() ?: 0L))
+    }
+
+    private fun save() {
+        keeper.save(
+            SavedTable(matchId, mySeat, members.map { SavedPlayer(it.seat, it.id, it.name) }, state?.toDto(), diceFailures),
+        )
+    }
+}
