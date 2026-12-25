@@ -30,8 +30,8 @@ android {
         // iroh's Android library needs 24; 26 adds adaptive icons.
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.4.0"
+        versionCode = 9
+        versionName = "0.4.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Leave out the processor types no supported device has.
         if (!splitAbis) ndk { abiFilters += abis }

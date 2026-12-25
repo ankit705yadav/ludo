@@ -44,9 +44,15 @@ class SynthTest {
     }
 
     @Test
-    fun boneIsBrighterThanWood() {
-        fun bright(w: FloatArray) = (0..12).sumOf { part(w, 2500.0 + it * 300) } / (0..12).sumOf { part(w, 400.0 + it * 100) }
-        assertTrue(bright(Synth.make(Sound.KNOCK, 0)) > 2 * bright(Synth.make(Sound.HOP, 0)))
+    fun theDieIsSoft() {
+        fun bright(w: FloatArray) = (0..12).sumOf { part(w, 2500.0 + it * 300) } / (0..12).sumOf { part(w, 220.0 + it * 60) }
+        for (s in listOf(Sound.SHAKE, Sound.KNOCK, Sound.SETTLE)) for (k in 0 until s.kinds) {
+            val w = Synth.make(s, k)
+            assertTrue("$s has an edge to it: ${bright(w)}", bright(w) < 0.03)
+            // No blow is over in less than a few thousandths of a second.
+            val top = w.maxOf { abs(it) }
+            assertTrue("$s starts too sharply", w.take(20).all { abs(it) < 0.6f * top })
+        }
     }
 
     @Test

@@ -66,7 +66,7 @@ class Sfx(context: Context) {
 
     private companion object {
         /** Bump when a sound changes so the cached files are made again. */
-        const val VERSION = 2
+        const val VERSION = 3
     }
 }
 

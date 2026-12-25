@@ -202,7 +202,7 @@ the launcher icon, which the same code sews when you run `scripts/icon.sh`.
 - `Studio.kt` turns these into pictures away from the main thread, once, and
   keeps them. While one is being made the cloth lies rolled up on the table.
 - `audio/Synth.kt` does the same for sound: each one is worked out from what is
-  struck, bone or wood or thread, and every note is from one scale.
+  struck, wood or thread or string, and every note is from one scale.
 - `Dyes.kt` is the only list of colours. A test holds the four players' dyes
   apart for people who see colour differently.
 

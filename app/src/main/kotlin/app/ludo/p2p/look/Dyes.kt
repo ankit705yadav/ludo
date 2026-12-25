@@ -31,6 +31,10 @@ object Dye {
     const val BONE = 0xEFE4CB
     const val PIP = 0x2A1C16
 
+    // Words on the cloth, where they may lie in the shade, and bad news there.
+    const val SOOT = 0x2A1C16
+    const val RUST = 0x7A1F08
+
     // Words on the table.
     const val QUIET = 0xB4BADB
     const val ALERT = 0xFFB59C

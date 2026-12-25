@@ -23,8 +23,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,11 +42,15 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -55,8 +61,11 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -170,6 +179,9 @@ fun ClothView(controller: GameController, plan: ClothPlan, modifier: Modifier = 
     val open = remember(controller) { Animatable(if (controller.laid) 1f else 0f) }
     val dyed = remember(controller) { Animatable(if (controller.laid) 1f else 0f) }
     val ready = sewn != null && kit != null
+    var screen by remember { mutableStateOf(Rect.Zero) }
+    val view = LocalView.current
+    val linen by produceState<ImageBitmap?>(null, px.density) { value = Studio.linen(px.density) }
     LaunchedEffect(controller, ready, closing) {
         if (closing) {
             controller.hear(Sound.ROLLUP)
@@ -178,18 +190,27 @@ fun ClothView(controller: GameController, plan: ClothPlan, modifier: Modifier = 
         } else if (ready && !controller.laid) {
             controller.hear(Sound.UNROLL)
             open.animateTo(1f, tween(820, easing = FastOutSlowInEasing))
-            dyed.animateTo(1f, tween(760, easing = LinearEasing))
             controller.laid = true
+            dyed.animateTo(1f, tween(760, easing = LinearEasing))
         }
     }
 
-    Box(modifier.size(px.run { plan.width.toDp() }, px.run { plan.height.toDp() }).unrolled(plan, { kit?.roll }) { if (ready) open.value else 0f }) {
+    Box(modifier.size(px.run { plan.width.toDp() }, px.run { plan.height.toDp() })
+        // Where the screen is, as seen from the cloth.
+        .onGloballyPositioned { at -> at.positionInWindow().let { screen = Rect(-it.x, -it.y, view.rootView.width - it.x, view.rootView.height - it.y) } }
+        .unrolled(plan, { screen }, { kit?.roll }) { if (ready) open.value else 0f }) {
         Canvas(Modifier.fillMaxSize()) {
+            // Once it lies flat the screen itself is cloth: see GameScreen.
+            if (open.value < 1f) linen?.let { drawRect(ShaderBrush(ImageShader(it, TileMode.Repeated, TileMode.Repeated)), screen.topLeft, screen.size) }
             sewn?.let { drawCloth(it, plan) }
             if (dyed.value < 1f) drawUndyed(plan, table.seats, dyed.value)
         }
         // Nobody sets the pieces out before the cloth is ready for them.
-        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = ((dyed.value - 0.6f) / 0.4f).coerceIn(0f, 1f) }) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer {
+            alpha = ((dyed.value - 0.6f) / 0.4f).coerceIn(0f, 1f)
+            // The shade reaches past this box, and must not be cut off at its edge while it fades in.
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }) {
             controller.tick
             val things = kit
             if (things != null && sewn != null) {
@@ -228,13 +249,14 @@ fun ClothView(controller: GameController, plan: ClothPlan, modifier: Modifier = 
  * As much of the cloth as is [open], from 0 to 1. The rest is on the roll, which
  * travels away from the nearest player and gets thinner as it goes.
  */
-private fun Modifier.unrolled(plan: ClothPlan, roll: () -> ImageBitmap?, open: () -> Float): Modifier = drawWithContent {
+private fun Modifier.unrolled(plan: ClothPlan, screen: () -> Rect, roll: () -> ImageBitmap?, open: () -> Float): Modifier = drawWithContent {
     val p = open()
     if (p >= 1f) return@drawWithContent drawContent()
-    val out = ClothPlan.PAD * plan.cell
-    val end = plan.height + out
-    val edge = end - (plan.height + 2 * out) * p
-    if (p > 0f) clipRect(-out, edge, plan.width + out, end) { this@drawWithContent.drawContent() }
+    val whole = screen()
+    // The roll waits in sight, just above the near edge of the screen.
+    val end = whole.bottom - 1.6f * plan.cell
+    val edge = end - (end - whole.top + 2 * plan.cell) * p
+    if (p > 0f) clipRect(whole.left, edge, whole.right, whole.bottom) { this@drawWithContent.drawContent() }
     val image = roll() ?: return@drawWithContent
     // The last of it lies flat instead of vanishing.
     val thick = (0.35f + 0.65f * kotlin.math.sqrt(1 - p)) * (((1 - p) / 0.06f).coerceAtMost(1f))
@@ -285,7 +307,7 @@ internal fun <T> watch(controller: GameController, what: (GameController) -> T):
 /** Another game of the same match gets another border. */
 fun borderSeed(matchId: Long, game: Int): Long = matchId * 31 + game
 
-private const val EDGE = 0.75f
+private const val EDGE = 0.55f
 
 /** How much of the row a name may take, leaving the die its place. */
 private const val ROOM = 5.55f
@@ -398,7 +420,7 @@ private fun NameTag(controller: GameController, seat: Int, plan: ClothPlan, wide
                 if (turn) tacked(thread, size.height + plan.cell * 0.16f, Studio.WORD_PAD.toFloat(), size.width - Studio.WORD_PAD, plan.cell * 0.13f)
             })
         }
-        if (line != null) Text(line, style = if (shared) Type.Name else Type.Status, color = Ink.Iron, maxLines = 1, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = if (turn && !shared) 5.dp else 0.dp))
+        if (line != null) Text(line, style = if (shared) Type.Name else Type.Status, color = Ink.Soot, maxLines = 1, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = if (turn && !shared) 5.dp else 0.dp))
     }
 }
 
@@ -439,9 +461,9 @@ fun ordinal(place: Int): String = when (place) {
 /** The cloth, at the size asked for even if the picture was made for another. */
 internal fun DrawScope.drawCloth(sewn: Sewn, plan: ClothPlan) {
     val k = plan.cell / sewn.plan.cell
-    val pad = ClothPlan.PAD * plan.cell
+    val pad = plan.pad
     val w = sewn.image.width * k
-    val h = sewn.image.height * k * (plan.height + 2 * pad) / ((sewn.plan.height + 2 * ClothPlan.PAD * sewn.plan.cell) * k)
+    val h = sewn.image.height * k * (plan.height + 2 * pad) / ((sewn.plan.height + 2 * sewn.plan.pad) * k)
     drawImage(sewn.image, dstOffset = IntOffset(-pad.roundToInt(), -pad.roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()))
 }
 
@@ -582,7 +604,7 @@ private fun DrawScope.drawPetals(plan: ClothPlan, stage: Stage, scene: Scene, se
 /** The winner's thread, running from their corner right round the edge of the cloth. */
 private fun DrawScope.drawHem(plan: ClothPlan, scene: Scene) {
     if (scene.winner == NOBODY) return
-    val m = ClothPlan.HEM * 0.55f * plan.cell
+    val m = 0.10f * plan.cell
     val w = plan.width
     val h = plan.height
     val at = plan.yard(scene.winner)
@@ -662,23 +684,31 @@ private fun DrawScope.drawLight(plan: ClothPlan, scene: Scene) {
             dusk, dstOffset = IntOffset((at.x - reach).roundToInt(), (at.y - reach).roundToInt()),
             dstSize = IntSize((reach * 2).roundToInt(), (reach * 2).roundToInt()), alpha = dark,
         )
+        // Beyond the picture it is as dark as it gets.
+        val x0 = at.x - reach
+        val y0 = at.y - reach
+        val x1 = at.x + reach
+        val y1 = at.y + reach
+        drawRect(NIGHT, Offset(-far, -far), Size(plan.width + 2 * far, (y0 + far).coerceAtLeast(0f)), alpha = dark)
+        drawRect(NIGHT, Offset(-far, y1), Size(plan.width + 2 * far, (plan.height + far - y1).coerceAtLeast(0f)), alpha = dark)
+        drawRect(NIGHT, Offset(-far, y0), Size((x0 + far).coerceAtLeast(0f), y1 - y0), alpha = dark)
+        drawRect(NIGHT, Offset(x1, y0), Size((plan.width + far - x1).coerceAtLeast(0f), y1 - y0), alpha = dark)
     }
 }
 
 /** From the middle of the lamp's pool to as dark as it gets, and how far that reaches in squares. */
 private val dusk: ImageBitmap by lazy { dusk(128).toImage() }
 private const val DUSK_REACH = 40f
-private const val DARK = 0.38f
+private val NIGHT = Color(0xFF070818)
+private const val DARK = 0.13f
 
 /**
- * Everybody's own die by their own corner. The one whose turn it is lies
- * forward in the light; the others are smaller and wait. Whoever has finished
- * or left has no more use for theirs.
+ * The die of whoever's turn it is, by their own corner. When the turn passes it
+ * is taken up there and put down by the next player's.
  */
 private fun DrawScope.drawDice(scene: Scene, state: GameState, ready: Boolean, plan: ClothPlan, kit: Kit, wide: Boolean) {
     val seats = (0 until SEATS).filter { state.inGame[it] }.toSet()
-    // The one in the air passes over the rest.
-    for (seat in seats.filter { state.isPlaying(it) || scene.lit == it }.sortedBy { scene.forward[it] }) {
+    for (seat in seats.filter { scene.forward[it] > 0f }.sortedBy { scene.forward[it] }) {
         val at = plan.dieSpot(seat, seats, wide)
         if (ready && seat == state.toMove) drawAt(kit.call, at.x, at.y)
         drawDie(scene.dice[seat], at, ease(scene.forward[seat]), kit, plan.cell)
@@ -686,16 +716,13 @@ private fun DrawScope.drawDice(scene: Scene, state: GameState, ready: Boolean, p
 }
 
 private fun DrawScope.drawDie(m: DieMotion, at: Place, forward: Float, kit: Kit, u: Float) {
-    val wide = Kit.DIE * u * (WAITING + (1 - WAITING) * forward)
+    val wide = Kit.DIE * u * forward
     val x = at.x + m.x * wide
     val y = at.y + m.y * wide
     val size = wide * (1 + m.z * 0.16f)
     drawAt(kit.shadow, x + u * (0.13f + m.z * 0.7f), y + u * (0.20f + m.z * 1.1f), size * (1.42f + m.z * 0.2f) / kit.shadow.width, alpha = (0.95f - m.z * 0.28f).coerceAtLeast(0.3f))
     translate(x, y - m.z * u * 0.5f) { cube(m.turn, size, kit) }
 }
-
-/** How large a die is while it is somebody else's turn. */
-private const val WAITING = 0.70f
 
 /** The die as a real cube: a rounded body, and on it the faces that can be seen from above. */
 private fun DrawScope.cube(turn: Turn, size: Float, kit: Kit) {
