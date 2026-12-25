@@ -14,8 +14,10 @@ val keystore = Properties().apply {
 }
 val hasKeystore = keystore.getProperty("storeFile") != null
 
-// Phones are arm64-v8a or, if old, armeabi-v7a. x86_64 is the emulator.
-val abis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+// Phones are arm64-v8a or, if old, armeabi-v7a. x86_64 is the emulator, which
+// only debug builds are for: it would add 15 MB to everybody's download.
+val phones = listOf("arm64-v8a", "armeabi-v7a")
+val emulator = "x86_64"
 val splitAbis = providers.gradleProperty("splitAbis").isPresent
 
 android {
@@ -30,11 +32,11 @@ android {
         // iroh's Android library needs 24; 26 adds adaptive icons.
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.4.2"
+        versionCode = 11
+        versionName = "0.4.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Leave out the processor types no supported device has.
-        if (!splitAbis) ndk { abiFilters += abis }
+        if (!splitAbis) ndk { abiFilters += phones }
     }
 
     buildFeatures {
@@ -58,6 +60,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (!splitAbis) ndk { abiFilters += emulator }
+        }
         release {
             // JNA and iroh's generated bindings are reached by reflection, so
             // shrinking needs keep rules that have not been written yet.
@@ -73,7 +78,7 @@ android {
         abi {
             isEnable = splitAbis
             reset()
-            include(*abis.toTypedArray())
+            include(*phones.toTypedArray(), emulator)
             isUniversalApk = false
         }
     }
@@ -81,6 +86,8 @@ android {
     packaging {
         resources {
             excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
+            // iroh's jar also carries its library for desktop computers.
+            excludes += setOf("/win32-*/**", "/darwin-*/**", "/linux-*/**")
         }
     }
 }
