@@ -24,6 +24,7 @@ import ludo.net.IrohTransport
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.zip.CRC32
 import kotlin.random.Random
 import kotlin.system.exitProcess
 
@@ -78,6 +79,8 @@ fun main(args: Array<String>) {
         when (words[0]) {
             "events" -> words.getOrNull(1)?.toIntOrNull()?.let { player.stopAt = it }
             "say" -> player.speak(words.drop(1).joinToString(" "))
+            // A file of AAC in ADTS frames, as VoiceNote describes it.
+            "note" -> words.getOrNull(1)?.let(::File)?.takeIf { it.exists() }?.let { player.note(it.readBytes()) }
             "react" -> words.getOrNull(1)?.toIntOrNull()?.let(Face.entries::getOrNull)?.let(player::react)
             "leave" -> {
                 player.leave()
@@ -166,7 +169,11 @@ private class Player(
                 sayState(state)
             }
 
-            override fun onSaid(line: ChatLine) = say("said seat=${line.seat} text=${line.text}")
+            override fun onSaid(line: ChatLine) {
+                say("said seat=${line.seat} text=${line.text}")
+                session.soundOf(line)?.let { say("noted seat=${line.seat} ms=${line.note} sum=${CRC32().apply { update(it) }.value}") }
+            }
+
             override fun onReacted(seat: Int, face: Face) = say("reacted seat=$seat face=$face")
             override fun onChanged() = report()
         }
@@ -175,6 +182,8 @@ private class Player(
     }
 
     fun speak(text: String) = table.execute { if (!session.say(text)) say("not said") }
+
+    fun note(sound: ByteArray) = table.execute { if (!session.speak(sound)) say("not said") }
 
     fun react(face: Face) = table.execute { if (!session.react(face)) say("not said") }
 

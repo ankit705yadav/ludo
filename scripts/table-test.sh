@@ -16,7 +16,8 @@
 #   5. the app is killed in the middle of play and started again
 #   6. a player on this computer is killed in the middle of play and started again
 # Along the way the players talk, and everyone has to hear each line exactly
-# once, whether they were there or only came back later.
+# once, whether they were there or only came back later. Two voice notes go
+# round, one of them recorded by the device, and have to arrive byte for byte.
 # After each, play has to go on, every state has to match, and the counts of
 # repairs, refused messages and failed dice checks have to be zero.
 #
@@ -144,6 +145,29 @@ heard() {
     done
 }
 
+# noted WHAT: everyone holds the same sounds, one more than before
+NOTES=0
+noted() {
+    NOTES=$((NOTES + 1))
+    local end=$((SECONDS + 15)) p all
+    while :; do
+        pull
+        all=$(for p in $EVERYONE; do log "$p" | sed -n 's/^noted //p' | md5sum; done | sort -u | wc -l)
+        if [ "$all" = 1 ] && [ "$(log app | grep -c '^noted ')" = "$NOTES" ]; then
+            pass "everyone has $1, the same to the byte: $(log app | grep '^noted ' | tail -1 | cut -d' ' -f2-)"
+            return
+        fi
+        [ $SECONDS -lt $end ] || { fail "$1 did not reach everyone"; for p in $EVERYONE; do say "          $p: $(log "$p" | grep -E '^(noted|not said)' | tr '\n' ' ')"; done; return; }
+        sleep 0.3
+    done
+}
+
+# Six seconds of silence in the frames a recorder writes, 64 ms to a frame.
+note_file() {
+    local n
+    for n in $(seq 93); do printf '\xff\xf1\x60\x40\x01\x7f\xfc\x01\x18\x20\x07'; done > "$1"
+}
+
 # ------------------------------------------------------------------- set up
 
 if [ -z "${SKIP_BUILD:-}" ]; then
@@ -189,6 +213,12 @@ app_start --es test say --es text from-the-app
 echo "say from-player-2" >&22
 heard from-the-app
 heard from-player-2
+note_file "$WORK/note.aac"
+echo "note $WORK/note.aac" >&21
+noted "a note from player 1"
+adb shell pm grant "$PKG" android.permission.RECORD_AUDIO
+app_start --es test record --ei ms 2500
+noted "a note recorded by the app"
 
 say "3. The app in the background for 4 seconds"
 before=$(pull; log app | grep -c '^synced')

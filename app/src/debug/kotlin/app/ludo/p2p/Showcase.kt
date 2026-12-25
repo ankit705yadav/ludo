@@ -86,6 +86,15 @@ object Showcase {
         }.also { if (name == "chat") talk(it) }
         "faces" -> online(3) { play(die = 0, mover = 1) }.also(::react)
         "bubble" -> online(3) { play(die = 0, mover = 1) }.also(::talk)
+        "notes" -> online(3) { play(die = 0, mover = 1) }.also(::speak)
+        // Every kind of company there can be on a safe square, and beside it.
+        "safe" -> online(3) {
+            seat(0, 0, 8, 26, YARD)
+            seat(1, 8, 8, 13, 1)
+            seat(2, 47, 21, 34, HOME)
+            seat(3, 34, 8, 9, YARD)
+            choose(1, 5)
+        }
         "joining" -> GuestSession(MemoryHub().guest("g1"), "Meera", null, MemoryKeeper())
         "refused" -> {
             hub = MemoryHub()
@@ -212,6 +221,19 @@ object Showcase {
         mine.say("You will need it more than I do")
         hub.pump()
         others[0].say("We will see about that. I have two home already.")
+    }
+
+    /** Seconds of nothing, in frames as a recorder writes them: enough to be sent, shown and played. */
+    private fun hush(seconds: Int): ByteArray {
+        val frame = byteArrayOf(0xff.toByte(), 0xf1.toByte(), 0x60, 0x40, 0x01, 0x7f, 0xfc.toByte(), 0x01, 0x18, 0x20, 0x07)
+        return ByteArray(frame.size * (seconds * 1000 / 64)) { frame[it % frame.size] }
+    }
+
+    private fun speak(mine: TableSession) = later {
+        others[0].say("Sun rahe ho?")
+        others[1].speak(hush(6))
+        hub.pump()
+        mine.speak(hush(3))
     }
 
     private fun react(mine: TableSession) = later {

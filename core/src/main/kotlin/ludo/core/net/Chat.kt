@@ -5,9 +5,11 @@ import kotlinx.serialization.Serializable
 /**
  * Something a player said. [ref] is a number the sender made up, so that a line
  * sent again after a dropped connection can be told from the same words said twice.
+ * [note] is the length in milliseconds of a voice note, whose sound travels
+ * apart from this, or 0 for words.
  */
 @Serializable
-data class ChatLine(val seat: Int, val ref: Int, val text: String)
+data class ChatLine(val seat: Int, val ref: Int, val text: String, val note: Int = 0)
 
 /** The faces a player can pull. They travel by position, so add new ones at the end. */
 enum class Face(val emoji: String, val says: String) {

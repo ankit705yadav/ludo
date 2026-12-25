@@ -79,11 +79,9 @@ import app.ludo.p2p.look.Kit
 import app.ludo.p2p.look.Place
 import app.ludo.p2p.look.Sewn
 import app.ludo.p2p.look.Studio
-import app.ludo.p2p.look.dusk
 import app.ludo.p2p.look.ease
 import app.ludo.p2p.look.rememberCloth
 import app.ludo.p2p.look.rememberKit
-import app.ludo.p2p.look.toImage
 import app.ludo.p2p.ui.Dyes
 import app.ludo.p2p.ui.Ink
 import app.ludo.p2p.ui.Type
@@ -100,6 +98,7 @@ import ludo.core.rules.Board
 import ludo.core.rules.Cell
 import ludo.core.rules.GameState
 import ludo.core.rules.HOME
+import ludo.core.rules.LOOP
 import ludo.core.rules.NOBODY
 import ludo.core.rules.OFF
 import ludo.core.rules.SEATS
@@ -112,7 +111,12 @@ import ludo.core.rules.YARD
  */
 private class Pile(
     val seat: Int, val token: Int, val count: Int, val x: Float, val y: Float, val scale: Float, val outX: Float = 1f, val outY: Float = -1f,
+    /** Nobody can send it back from where it stands. */
+    val safe: Boolean = false,
 )
+
+/** The four start squares and the four with a flower. The home columns are safe too, but nobody else can enter them. */
+internal val SAFE_CELLS: Set<Cell> = (0 until LOOP).filter(Board::isSafe).mapTo(HashSet(), Board::loopCell)
 
 /** Where every piece is right now, except one in the air and those already home. */
 private fun piles(plan: ClothPlan, stage: Stage): List<Pile> {
@@ -140,7 +144,7 @@ private fun piles(plan: ClothPlan, stage: Stage): List<Pile> {
                 else -> Triple(if (i % 2 == 0) -0.40f else 0.40f, if (i < 2) -0.40f else 0.40f, 0.74f)
             }
             // The count sits on the outer side, clear of its neighbours.
-            out += Pile(seat, token, count, c.x + dx * u, c.y + dy * u, scale, if (dx < 0) -1f else 1f, if (here.size > 2 && dy > 0) 1f else -1f)
+            out += Pile(seat, token, count, c.x + dx * u, c.y + dy * u, scale, if (dx < 0) -1f else 1f, if (here.size > 2 && dy > 0) 1f else -1f, cell in SAFE_CELLS)
         }
     }
     return out
@@ -154,7 +158,7 @@ private fun homeSpot(plan: ClothPlan, seat: Int, sewn: Int): Place {
 }
 
 /**
- * The cloth on the table with the match on it: names, pieces, light and die.
+ * The cloth on the table with the match on it: names, pieces and die.
  * It is as large as [plan] says, and its fringe and shadow hang outside that.
  */
 @Composable
@@ -473,9 +477,9 @@ internal fun DrawScope.drawMatch(
 
     val all = piles(plan, stage)
     val (ready, still) = all.partition { it.seat == state.toMove && it.token in can }
+    // Under every piece, so that a neighbour is not covered by it.
+    for (p in all) if (p.safe) drawAt(kit.safe, p.x, p.y, p.scale)
     for (p in still) drawPile(p, kit, u, measurer, lift = 0f)
-
-    drawLight(plan, scene)
 
     for (p in ready) {
         val end = landing(state, p.token)
@@ -641,34 +645,6 @@ private fun DrawScope.drawTrail(plan: ClothPlan, scene: Scene, kit: Kit) {
         }
     }
 }
-
-/** The corner that is to play is in the light, and the rest of the cloth falls away from it. */
-private fun DrawScope.drawLight(plan: ClothPlan, scene: Scene) {
-    fun corner(seat: Int): Offset = if (seat == NOBODY) Offset(plan.width / 2, plan.height / 2) else {
-        val y = plan.yard(seat)
-        Offset(y.x, y.y + (plan.rowCentre(y.y > plan.height / 2) - y.y) * 0.45f)
-    }
-    val t = ease(scene.lightShift)
-    val at = corner(scene.litFrom).let { a -> corner(scene.lit).let { b -> a + (b - a) * t } }
-    val dark = DARK * ((if (scene.litFrom == NOBODY) 0f else 1 - t) + (if (scene.lit == NOBODY) 0f else t))
-    if (dark < 0.01f) return
-    // It falls on the table as well, or its edge would show. The falloff is a
-    // small picture stretched over everything: working a gradient out for every
-    // pixel of every frame costs a phone far more.
-    val far = 60 * plan.cell
-    val reach = DUSK_REACH * plan.cell
-    clipRect(-far, -far, plan.width + far, plan.height + far) {
-        drawImage(
-            dusk, dstOffset = IntOffset((at.x - reach).roundToInt(), (at.y - reach).roundToInt()),
-            dstSize = IntSize((reach * 2).roundToInt(), (reach * 2).roundToInt()), alpha = dark,
-        )
-    }
-}
-
-/** From the middle of the lamp's pool to as dark as it gets, and how far that reaches in squares. */
-private val dusk: ImageBitmap by lazy { dusk(128).toImage() }
-private const val DUSK_REACH = 40f
-private const val DARK = 0.38f
 
 /**
  * The die of whoever's turn it is, by their own corner. When the turn passes it

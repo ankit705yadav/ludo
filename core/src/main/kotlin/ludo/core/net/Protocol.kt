@@ -102,7 +102,12 @@ class TableDto(
 
 enum class Refusal { VERSION, FULL, STARTED, REMOVED, HOST_LEFT }
 
-/** Everything the phones say to each other. */
+/**
+ * Everything the phones say to each other. An app that meets a message or a
+ * field it does not know passes over it, so talk can be added to without
+ * [ludo.core.rules.RULES_VERSION] changing, as long as nothing in the game
+ * waits for an answer.
+ */
 @Serializable
 sealed class Msg {
     // ------------------------------------------------------ guest to host
@@ -110,7 +115,15 @@ sealed class Msg {
     /** First on every connection, and again whenever a guest finds it has lost its place. */
     @Serializable
     @SerialName("hello")
-    class Hello(val v: Int, val name: String, val matchId: Long = 0, val seq: Int = 0, val hash: Long = 0) : Msg()
+    class Hello(
+        val v: Int,
+        val name: String,
+        val matchId: Long = 0,
+        val seq: Int = 0,
+        val hash: Long = 0,
+        /** This app can play voice notes. Those before 0.5.0 cannot. */
+        val voice: Boolean = false,
+    ) : Msg()
 
     @Serializable
     @SerialName("commit?")
@@ -142,6 +155,16 @@ sealed class Msg {
     @SerialName("react?")
     class AskReact(val face: Int) : Msg()
 
+    /** A voice note, a piece at a time. */
+    @Serializable
+    @SerialName("note?")
+    class AskNote(val ref: Int, val piece: Piece) : Msg()
+
+    /** The sound of a note that was sent while this phone was away. */
+    @Serializable
+    @SerialName("fetch?")
+    class AskFetch(val seat: Int, val ref: Int) : Msg()
+
     @Serializable
     @SerialName("leave")
     data object Leave : Msg()
@@ -160,6 +183,8 @@ sealed class Msg {
         val hash: Long = 0,
         /** The last things said, so that someone who was away can catch up. */
         val chat: List<ChatLine> = emptyList(),
+        /** This app can pass voice notes on. */
+        val voice: Boolean = false,
     ) : Msg()
 
     /** Event number [seq] and the hash of the state it leaves. */
@@ -174,6 +199,11 @@ sealed class Msg {
     @Serializable
     @SerialName("said")
     class Said(val line: ChatLine) : Msg()
+
+    /** The sound of a voice note. Its [Said] follows the last piece, so a note is whole when it is announced. */
+    @Serializable
+    @SerialName("note")
+    class Note(val seat: Int, val ref: Int, val piece: Piece) : Msg()
 
     @Serializable
     @SerialName("reacted")

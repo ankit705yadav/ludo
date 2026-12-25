@@ -1,16 +1,19 @@
 package app.ludo.p2p.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +22,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +39,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -40,14 +46,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -55,74 +64,178 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
+import app.ludo.p2p.data.PRESETS
 import app.ludo.p2p.game.Bubble
 import app.ludo.p2p.game.GameController
 import app.ludo.p2p.game.watch
 import app.ludo.p2p.look.Dye
-import app.ludo.p2p.look.Studio
 import ludo.core.net.Chat
 import ludo.core.net.ChatLine
 import ludo.core.net.Face
+import ludo.core.net.VoiceNote
 
 private val Pill = RoundedCornerShape(12.dp)
 
 /**
- * Under the cloth in a game with friends. The small round patch is for pulling
- * a face; the long strip is the chat, and shows the last thing said.
+ * Under the cloth in a game with friends: a face to pull, the chat, and the
+ * microphone. Each can be held. The faces and the lines most often said open
+ * over the finger, which slides to one and lets go, and the microphone listens
+ * for as long as it is held. [room] is how much of the screen lies above.
  */
 @Composable
-fun TalkBar(controller: GameController, onChat: () -> Unit) {
-    var choosing by rememberSaveable { mutableStateOf(false) }
+fun TalkBar(controller: GameController, room: Dp, onChat: () -> Unit) {
+    var pinned by rememberSaveable { mutableStateOf(false) }
     val session = controller.session
     val can = watch(controller) { it.session.canTalk() }
+    val faces = rememberHoldMenu()
+    val lines = rememberHoldMenu()
+    val slide = remember { Slide() }
+    val recording = controller.recordingSince != 0L
+    val pull = { n: Int ->
+        session.react(Face.entries[n])
+        pinned = false
+    }
+    val say = { text: String -> if (!session.say(text) && session.canTalk()) controller.tell(TOO_FAST) }
+    val fit = presetsFor(room)
+    if (pinned) BackHandler { pinned = false }
+
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(52.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (recording) {
+                RecordingStrip(controller, slide, Modifier.weight(1f).fillMaxHeight())
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxHeight()
+                        .alpha(if (can) 1f else 0.5f)
+                        .holds(faces, can, onTap = { if (can) pinned = !pinned }, onChoose = pull)
+                        .clearAndSetSemantics {
+                            role = Role.Button
+                            contentDescription = "Send a reaction"
+                            onClick {
+                                pinned = !pinned
+                                true
+                            }
+                            customActions = Face.entries.mapIndexed { n, face ->
+                                CustomAccessibilityAction("Send ${face.says}") {
+                                    pull(n)
+                                    true
+                                }
+                            }
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FaceView(Face.LAUGH, 44.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("React", style = Type.Button, color = Ink.Ivory)
+                }
+                ChatStrip(
+                    controller,
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .patch()
+                        .holds(lines, can, onTap = onChat, onChoose = { say(fit[it]) }),
+                    onChat, say,
+                )
+            }
+            MicButton(controller, slide)
+        }
+
+        // Laid over whatever is above the bar, which keeps its place.
+        if (pinned || faces.held) Above { Faces(faces, pull, Modifier.align(Alignment.BottomStart)) }
+        if (lines.held) Above { Presets(lines, fit, Modifier.align(Alignment.BottomEnd)) }
+        if (controller.hint != null && !lines.held && !faces.held) Above { HintView(controller, Modifier.align(Alignment.BottomEnd)) }
+    }
+}
+
+private const val TOO_FAST = "That was a lot at once. Wait a few seconds and send it again."
+
+/** Something standing on top of the bar, without taking any room from it. */
+@Composable
+private fun BoxScope.Above(content: @Composable BoxScope.() -> Unit) {
+    Box(
+        Modifier.matchParentSize().wrapContentHeight(Alignment.Bottom, unbounded = true).padding(start = 10.dp, end = 10.dp, bottom = 70.dp),
+        content = content,
+    )
+}
+
+/** The long strip in the middle of the bar. It shows the last thing said. */
+@Composable
+private fun ChatStrip(controller: GameController, modifier: Modifier, onChat: () -> Unit, say: (String) -> Unit) {
+    val session = controller.session
+    val unread = watch(controller) { it.unread }
+    val last = watch(controller) { it.session.chat.lastOrNull() }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(52.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (choosing) 2.dp else 10.dp),
+        modifier.padding(horizontal = 16.dp).clearAndSetSemantics {
+            role = Role.Button
+            contentDescription = if (unread > 0) "Chat, $unread new" else "Chat"
+            onClick {
+                onChat()
+                true
+            }
+            customActions = PRESETS.map { line ->
+                CustomAccessibilityAction("Say $line") {
+                    say(line)
+                    true
+                }
+            }
+        },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (choosing) {
-            // The faces take the place of the buttons, so the cloth never shifts.
-            for (face in Face.entries) {
-                Tap("Send ${face.says}", Modifier.weight(1f).fillMaxHeight(), can, onClick = {
-                    session.react(face)
-                    choosing = false
-                }) { FacePatch(face, 48.dp) }
-            }
-            Tap("Close the faces", Modifier.weight(1f).fillMaxHeight(), onClick = { choosing = false }) {
-                Text("\u2715", style = Type.Button, color = Ink.Quiet)
-            }
-        } else {
-            Tap("Send a reaction", Modifier.alpha(if (can) 1f else 0.5f), can, onClick = { choosing = true }) {
-                FacePatch(Face.LAUGH, 48.dp)
-                Spacer(Modifier.width(8.dp))
-                Text("React", style = Type.Button, color = Ink.Ivory)
-                Spacer(Modifier.width(6.dp))
-            }
-            val unread = watch(controller) { it.unread }
-            val last = watch(controller) { it.session.chat.lastOrNull() }
-            Tap(
-                if (unread > 0) "Chat, $unread new" else "Chat",
-                Modifier.weight(1f).fillMaxHeight().patch().padding(horizontal = 16.dp),
-                onClick = onChat,
-                arrangement = Arrangement.Start,
-            ) {
-                Text("Chat", style = Type.Button, color = Ink.Iron)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    last?.let { "${if (it.seat == session.mySeat) "You" else session.nameOf(it.seat)}: ${it.text}" }.orEmpty(),
-                    style = Type.Small,
-                    color = Ink.Iron,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (unread > 0) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (unread > 99) "99+" else "$unread",
-                        style = Type.Status,
-                        color = Ink.Ivory,
-                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Ink.TableDeep).padding(horizontal = 9.dp, vertical = 2.dp),
+        Text("Chat", style = Type.Button, color = Ink.Iron)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            last?.let { "${if (it.seat == session.mySeat) "You" else session.nameOf(it.seat)}: ${it.text}" } ?: "or hold",
+            style = Type.Small,
+            color = Ink.Iron.copy(alpha = if (last == null) 0.75f else 1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (unread > 0) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (unread > 99) "99+" else "$unread",
+                style = Type.Status,
+                color = Ink.Ivory,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Ink.TableDeep).padding(horizontal = 9.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+/** The six faces in a row: to slide along while the button is held, or to tap after it was tapped. */
+@Composable
+private fun Faces(menu: HoldMenu, onPull: (Int) -> Unit, modifier: Modifier) {
+    Box(modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+        // Beside the faces and not round them: a patch keeps its picture, and would cut off a face that grows out of it.
+        Box(Modifier.matchParentSize().patch(corner = 16.dp))
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Face.entries.forEachIndexed { n, face ->
+                val grown by animateFloatAsState(if (menu.over == n) 1.55f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(56.dp)
+                        .choice(menu, n)
+                        .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button) { onPull(n) }
+                        .clearAndSetSemantics { contentDescription = "Send ${face.says}" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // Up and out from under the fingertip.
+                    FaceView(
+                        face, 40.dp,
+                        Modifier.graphicsLayer {
+                            scaleX = grown
+                            scaleY = grown
+                            translationY = -(grown - 1f) * 52.dp.toPx()
+                        },
                     )
                 }
             }
@@ -130,38 +243,44 @@ fun TalkBar(controller: GameController, onChat: () -> Unit) {
     }
 }
 
-/** Something to tap, with nothing drawn but what is put in it. */
+/** As many of the lines as there is room for. Those nearest the thumb stay. */
 @Composable
-private fun Tap(
-    says: String,
-    modifier: Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-    arrangement: Arrangement.Horizontal = Arrangement.Center,
-    content: @Composable RowScope.() -> Unit,
-) {
-    Row(
-        modifier
-            .heightIn(min = 48.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .clearAndSetSemantics { contentDescription = says },
-        horizontalArrangement = arrangement,
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+private fun presetsFor(room: Dp): List<String> {
+    val each = max(46.dp, LocalDensity.current.run { Type.Body.lineHeight.toDp() } + 18.dp)
+    return PRESETS.takeLast(((room - 40.dp) / each).toInt().coerceIn(1, PRESETS.size))
 }
 
-/** One of the six faces, sewn. */
 @Composable
-fun FacePatch(face: Face, size: Dp, modifier: Modifier = Modifier) {
-    val px = LocalDensity.current.run { size.roundToPx() }
-    val image by produceState<ImageBitmap?>(null, face, px) { value = Studio.face(face.ordinal, px) }
-    Box(modifier.size(size)) { image?.let { Image(it, null, Modifier.size(size)) } }
+private fun Presets(menu: HoldMenu, lines: List<String>, modifier: Modifier) {
+    val each = max(46.dp, LocalDensity.current.run { Type.Body.lineHeight.toDp() } + 18.dp)
+    Column(modifier.width(IntrinsicSize.Max).patch(corner = 16.dp).padding(10.dp)) {
+        lines.forEachIndexed { n, line ->
+            val on = menu.over == n
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(each)
+                    .choice(menu, n)
+                    .then(if (on) Modifier.clip(RoundedCornerShape(10.dp)).background(Ink.TableLift) else Modifier)
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) { Text(line, style = Type.Body, color = if (on) Ink.Ivory else Ink.Iron, fontWeight = if (on) FontWeight.Bold else null, maxLines = 1) }
+        }
+    }
+}
+
+/** A face as the phone draws it in any message. Its size does not follow the size of the text. */
+@Composable
+fun FaceView(face: Face, size: Dp, modifier: Modifier = Modifier) {
+    val high = LocalDensity.current.run { (size * 0.80f).toSp() }
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        Text(face.emoji, fontSize = high, lineHeight = high, softWrap = false, overflow = TextOverflow.Visible, modifier = Modifier.wrapContentSize(unbounded = true).clearAndSetSemantics {})
+    }
 }
 
 /** What a player just said or pulled, over their own corner of the board for a moment. Touches go through it. */
 @Composable
-fun BubbleView(bubble: Bubble, name: String, seat: Int, modifier: Modifier = Modifier) {
+fun BubbleView(controller: GameController, bubble: Bubble, name: String, seat: Int, modifier: Modifier = Modifier) {
     val pop = remember(bubble) { Animatable(0.4f) }
     LaunchedEffect(bubble) { pop.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) }
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -178,7 +297,13 @@ fun BubbleView(bubble: Bubble, name: String, seat: Int, modifier: Modifier = Mod
         ) {
             val face = bubble.face
             if (face != null) {
-                FacePatch(face, 112.dp)
+                FaceView(face, 104.dp)
+            } else if (bubble.note != null) {
+                val playing = watch(controller) { it.playing == bubble.note }
+                NoteView(
+                    playing, false, { controller.heard }, bubble.note.note, Ink.TableDeep,
+                    Modifier.width(136.dp).patch(thread = Dyes[seat].base).padding(horizontal = 14.dp),
+                )
             } else {
                 Text(
                     bubble.text,
@@ -209,6 +334,8 @@ fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft
     val mine = watch(controller) { it.session.isMyTurn() }
     val list = rememberLazyListState()
     var tooFast by remember { mutableStateOf(false) }
+    val slide = remember { Slide() }
+    val recording = controller.recordingSince != 0L
     // The list hangs from the bottom, so its first item is the newest.
     LaunchedEffect(lines.lastOrNull()) { list.animateScrollToItem(0) }
     val send = {
@@ -243,25 +370,37 @@ fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft
             }
         }
         val trouble = if (!talk) "Not connected. You can write again when you are back at the table."
-        else if (tooFast) "That was a lot at once. Wait a few seconds and send it again." else null
+        else if (tooFast) TOO_FAST else null
         if (trouble != null) Text(trouble, style = Type.Small, fontWeight = FontWeight.Bold, color = Ink.Iron, modifier = Modifier.padding(top = 6.dp))
+        val empty = draft.isEmpty()
+        if (empty && talk && !recording) Quick { session.say(it).let { sent -> tooFast = !sent && session.canTalk() } }
+        controller.hint?.let { HintView(controller, Modifier.padding(top = 8.dp)) }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = {
-                    onDraft(it.take(Chat.MAX))
-                    tooFast = false
-                },
-                placeholder = { Text("Message", style = Type.Body, color = Ink.Iron.copy(alpha = 0.8f)) },
-                singleLine = true,
-                shape = Pill,
-                colors = onCloth(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { send() }),
-                modifier = Modifier.weight(1f),
-            )
+            Box(Modifier.weight(1f)) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = {
+                        onDraft(it.take(Chat.MAX))
+                        tooFast = false
+                    },
+                    placeholder = { Text("Message", style = Type.Body, color = Ink.Iron.copy(alpha = 0.8f)) },
+                    singleLine = true,
+                    shape = Pill,
+                    colors = onCloth(),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { send() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                // Over the box and not instead of it, or the keyboard would close under the thumb.
+                if (recording) RecordingStrip(controller, slide, Modifier.matchParentSize())
+            }
             Spacer(Modifier.width(10.dp))
-            OtherButton("Send", onClick = send, modifier = Modifier.width(92.dp), enabled = talk && Chat.clean(draft) != null)
+            // There is nothing to send while nothing is written, so until then it is the microphone's place.
+            if (empty) {
+                MicButton(controller, slide, ink = Ink.Ivory, cloth = Dye.TABLE_LIFT)
+            } else {
+                OtherButton("Send", onClick = send, modifier = Modifier.width(92.dp), enabled = talk && Chat.clean(draft) != null)
+            }
         }
     }
 }
@@ -276,7 +415,47 @@ private fun Said(controller: GameController, line: ChatLine) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(if (going) "$name, sending" else name, style = Type.Status, color = Dyes[line.seat].deep, maxLines = 1)
-            Text(line.text, style = Type.Body, color = Ink.Iron)
+            if (line.note > 0) SaidAloud(controller, line) else Text(line.text, style = Type.Body, color = Ink.Iron)
+        }
+    }
+}
+
+/** A voice note in the chat, to be heard again, or for the first time by whoever was away. */
+@Composable
+private fun SaidAloud(controller: GameController, line: ChatLine) {
+    val playing = watch(controller) { it.playing == line }
+    val fetching = watch(controller) { it.fetching == line }
+    val gone = watch(controller) { it.isGone(line) }
+    if (gone) {
+        Text("This voice note is no longer on the phone that made the game.", style = Type.Small, color = Ink.Iron)
+        return
+    }
+    NoteView(
+        playing, fetching, { controller.heard }, line.note, Ink.Iron,
+        Modifier
+            .widthIn(max = 260.dp)
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button) { controller.play(line) }
+            .semantics { contentDescription = "Voice note, ${VoiceNote.seconds(line.note)} seconds. " + if (playing) "Stop" else "Play" },
+    )
+}
+
+/** The lines most often said, to be tapped while nothing is being written. */
+@Composable
+private fun Quick(onSay: (String) -> Unit) {
+    LazyRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(PRESETS.asReversed()) { line ->
+            Text(
+                line,
+                style = Type.Small,
+                color = Ink.Iron,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Ink.Cotton)
+                    .clickable(role = Role.Button) { onSay(line) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            )
         }
     }
 }

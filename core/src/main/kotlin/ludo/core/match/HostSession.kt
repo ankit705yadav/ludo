@@ -8,10 +8,12 @@ import ludo.core.net.HubTransport
 import ludo.core.net.Msg
 import ludo.core.net.Names
 import ludo.core.net.Pace
+import ludo.core.net.Pieces
 import ludo.core.net.PlayerDto
 import ludo.core.net.Protocol
 import ludo.core.net.Refusal
 import ludo.core.net.TableDto
+import ludo.core.net.VoiceNote
 import ludo.core.net.toDto
 import ludo.core.net.toState
 import ludo.core.rules.Event
@@ -38,6 +40,8 @@ class HostSession(
     /** Only ever different in a test. */
     private val rulesVersion: Int = RULES_VERSION,
     private val forgery: Forgery? = null,
+    /** Only ever false in a test: an app from before voice notes. */
+    private val voice: Boolean = true,
     private val clock: () -> Long = System::nanoTime,
 ) : TableSession(), HubTransport.Listener {
 
@@ -45,13 +49,20 @@ class HostSession(
         // Their own phone holds them to half of this. What it let through can
         // still arrive in a bunch, and only a changed app sends more.
         val pace = Pace(Chat.MOST * 2, Chat.WINDOW_NANOS, clock)
+        val notePace = Pace(VoiceNote.MOST * 2, VoiceNote.WINDOW_NANOS, clock)
+
+        /** Their app can play voice notes. */
+        var voice = false
+        val pieces = Pieces()
     }
 
     val matchId: Long = saved?.matchId ?: matchId
     private val members = ArrayList<Member>()
     private val asked = LinkedHashSet<Int>()
     private val lines = ArrayList<ChatLine>()
+    private val sounds = HashMap<Pair<Int, Int>, ByteArray>()
     private val myPace = Pace(Chat.MOST, Chat.WINDOW_NANOS, clock)
+    private val myNotePace = Pace(VoiceNote.MOST, VoiceNote.WINDOW_NANOS, clock)
     private var closed = false
 
     /** The seat whose phone broke the dice rules. Nothing moves until it is removed. */
@@ -143,6 +154,18 @@ class HostSession(
         return true
     }
 
+    override fun canSpeak(): Boolean = canTalk() && voice
+
+    override fun speak(sound: ByteArray): Boolean {
+        val ms = VoiceNote.lengthMs(sound)
+        if (ms == null || !canSpeak() || !myNotePace.take()) return false
+        spread(ChatLine(SEAT_HOST, Random.nextInt(), VoiceNote.label(ms), ms), sound)
+        listener?.onChanged()
+        return true
+    }
+
+    override fun soundOf(line: ChatLine): ByteArray? = sounds[line.seat to line.ref]
+
     /** True for a player the host may remove: one who is away, or one whose dice failed. */
     fun canRemove(seat: Int): Boolean {
         val s = state ?: return false
@@ -223,6 +246,12 @@ class HostSession(
                 val face = Face.entries.getOrNull(msg.face)
                 if (face == null || state == null) refused++ else if (m.pace.take()) spread(m.seat, face)
             }
+            is Msg.AskNote -> if (voice) onNote(m, msg) else refused++
+            is Msg.AskFetch -> {
+                // It may have been too long ago, and nothing depends on it.
+                val sound = sounds[msg.seat to msg.ref]
+                if (sound != null && m.pace.take()) sendSound(m, msg.seat, msg.ref, sound)
+            }
             Msg.Leave -> depart(m)
             else -> refused++
         }
@@ -253,6 +282,7 @@ class HostSession(
         val m = known ?: Member(peer, name, NOBODY, here = false).also { members += it }
         m.name = name
         m.here = true
+        m.voice = msg.voice
         if (s != null && msg.matchId == matchId && msg.seq == s.seq && msg.hash != s.hash()) repairs++
         save()
         sendFull(m)
@@ -318,9 +348,33 @@ class HostSession(
         if (m.pace.take()) spread(ChatLine(m.seat, msg.ref, msg.text))
     }
 
-    private fun spread(line: ChatLine) {
+    private fun onNote(m: Member, msg: Msg.AskNote) {
+        if (state == null || !m.pieces.take(msg.piece)) {
+            refused++
+            return
+        }
+        val sound = m.pieces.whole ?: return
+        val ms = VoiceNote.lengthMs(sound)
+        if (ms == null) {
+            refused++
+            return
+        }
+        if (lines.any { it.seat == m.seat && it.ref == msg.ref }) return
+        if (m.notePace.take()) spread(ChatLine(m.seat, msg.ref, VoiceNote.label(ms), ms), sound)
+    }
+
+    private fun sendSound(m: Member, seat: Int, ref: Int, sound: ByteArray) {
+        for (piece in Pieces.of(sound)) sendTo(m, Msg.Note(seat, ref, piece))
+    }
+
+    private fun spread(line: ChatLine, sound: ByteArray? = null) {
         lines += line
-        if (lines.size > Chat.KEEP) lines.removeAt(0)
+        if (lines.size > Chat.KEEP) lines.removeAt(0).let { sounds.remove(it.seat to it.ref) }
+        if (sound != null) {
+            sounds[line.seat to line.ref] = sound
+            // Whoever spoke has it already, and an older app could do nothing with it.
+            for (m in guests()) if (m.voice && m.seat != line.seat) sendSound(m, line.seat, line.ref, sound)
+        }
         tell(Msg.Said(line))
         listener?.onSaid(line)
     }
@@ -449,7 +503,7 @@ class HostSession(
 
     private fun sendFull(m: Member) {
         val s = state
-        sendTo(m, Msg.Full(rulesVersion, matchId, m.seat, table(), s?.toDto(), s?.hash() ?: 0L, lines.toList()))
+        sendTo(m, Msg.Full(rulesVersion, matchId, m.seat, table(), s?.toDto(), s?.hash() ?: 0L, lines.toList(), voice))
     }
 
     private fun save() {

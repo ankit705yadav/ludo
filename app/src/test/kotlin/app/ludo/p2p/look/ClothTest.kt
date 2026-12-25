@@ -1,5 +1,6 @@
 package app.ludo.p2p.look
 
+import app.ludo.p2p.game.SAFE_CELLS
 import ludo.core.rules.Board
 import ludo.core.rules.HOME
 import ludo.core.rules.SEATS
@@ -32,7 +33,42 @@ class ClothTest {
         assertFalse(one.pixels.contentEquals(ClothPainter(small, everyone, 43L).paint().pixels))
         keep(ClothPainter(ClothPlan(65f, 1.75f, 1), everyone, 42L).paint(), "cloth")
         keep(ClothPainter(ClothPlan(65f, 1.75f, 0), setOf(0, 2), 43L).paint(), "cloth2")
-        for (n in 0..5) keep(mask(n, 300), "mask$n")
+    }
+
+    @Test
+    fun aPieceIsMarkedExactlyWhereItCannotBeSentBack() {
+        for (seat in 0 until SEATS) for (step in 0 until HOME) {
+            val loop = Board.loopIndex(seat, step)
+            assertEquals("seat $seat on step $step", loop >= 0 && Board.isSafe(loop), Board.cell(seat, step) in SAFE_CELLS)
+        }
+        assertEquals(8, SAFE_CELLS.size)
+    }
+
+    /** Not a check, but the way to see the mark at the size of a phone and of a small one: build/look/safe-*.png. */
+    @Test
+    fun safePieces() {
+        for (cell in listOf(25f, 42f, 65f)) {
+            val plan = ClothPlan(cell, 0.5f, 0)
+            val cloth = ClothPainter(plan, everyone, 42L).paint()
+            val out = BufferedImage(cloth.w, cloth.h, BufferedImage.TYPE_INT_ARGB)
+            out.setRGB(0, 0, cloth.w, cloth.h, cloth.pixels, 0, cloth.w)
+            val g = out.createGraphics()
+            fun put(p: Picture, x: Float, y: Float, wide: Float) {
+                val img = BufferedImage(p.w, p.h, BufferedImage.TYPE_INT_ARGB)
+                img.setRGB(0, 0, p.w, p.h, p.pixels, 0, p.w)
+                val pad = ClothPlan.PAD * cell
+                g.drawImage(img, (x + pad - wide / 2).toInt(), (y + pad - wide / 2).toInt(), wide.toInt(), wide.toInt(), null)
+            }
+            val pieces = List(SEATS) { piece(it, (cell * 1.14f * 1.3f).toInt()) }
+            val ring = wreath(cell)
+            // Each on a safe square, and one beside it that is not.
+            val at = listOf(0 to 0, 1 to 8, 2 to 13, 3 to 21, 0 to 34, 0 to 9, 1 to 7, 2 to 14, 3 to 30).map { (seat, step) -> Triple(seat, Board.cell(seat, step), Board.isSafe(Board.loopIndex(seat, step))) }
+            for ((_, c, safe) in at) if (safe) plan.centre(c).let { put(ring, it.x, it.y, ring.w.toFloat()) }
+            for ((seat, c, _) in at) plan.centre(c).let { put(pieces[seat], it.x, it.y, cell * 1.14f) }
+            g.dispose()
+            File("build/look").mkdirs()
+            ImageIO.write(out, "png", File("build/look/safe-${cell.toInt()}.png"))
+        }
     }
 
     @Test
@@ -75,8 +111,8 @@ class ClothTest {
             val plan = ClothPlan(40f, 1f, view)
             for (seat in 0 until SEATS) {
                 val last = plan.centre(Board.cell(seat, HOME - 1))
-                val toX = Math.round((last.x - plan.middle.x) / plan.cell).toInt()
-                val toY = Math.round((last.y - plan.middle.y) / plan.cell).toInt()
+                val toX = Math.round((last.x - plan.middle.x) / plan.cell)
+                val toY = Math.round((last.y - plan.middle.y) / plan.cell)
                 val a = plan.quarter(seat) * Math.PI / 2
                 assertEquals("seat $seat seen from $view", toX, Math.round(Math.sin(a)).toInt() * maxOf(1, Math.abs(toX)))
                 assertEquals("seat $seat seen from $view", toY, -Math.round(Math.cos(a)).toInt() * maxOf(1, Math.abs(toY)))

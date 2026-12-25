@@ -9,14 +9,14 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import ludo.core.rules.SEATS
-import kotlin.math.PI
-import kotlin.math.ceil
-import kotlin.math.max
 
 fun Picture.toImage(): ImageBitmap =
     Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).also { it.prepareToDraw() }.asImageBitmap()
@@ -45,6 +45,9 @@ class Kit(val cell: Float) {
         n.stem(60, Tint(Dye.IRON).times(0.7f), 0.85f, circle(0.735f))
         n.stem(60, Tint(Dye.IVORY), 1.15f, circle(0.655f))
     }
+
+    /** Under a piece that cannot be sent back from where it stands. */
+    val safe = wreath(cell).toImage()
 
     /** Round the die when it is yours to roll. */
     val call = spot(2.9f, 2.9f) { n -> n.stem(100, Tint(Dye.IVORY), 1.25f, circle(ClothPainter.RING)) }
@@ -107,9 +110,6 @@ object Studio {
 
     /** One piece on its own, [px] pixels across. */
     suspend fun piece(seat: Int, px: Int): ImageBitmap = make(words, "piece $seat $px") { app.ludo.p2p.look.piece(seat, px).toImage() }
-
-    /** One of the six faces, in the order the phones know them by. */
-    suspend fun face(which: Int, px: Int): ImageBitmap = make(words, "face $which $px") { mask(which, px).toImage() }
 
     /** The table, [scale] pixels to a dp. */
     suspend fun table(scale: Float): ImageBitmap = make(tiles, "table$scale") { table(256, 2.45f * scale).toImage() }

@@ -7,11 +7,13 @@ import ludo.core.net.Face
 import ludo.core.net.Msg
 import ludo.core.net.Names
 import ludo.core.net.Pace
+import ludo.core.net.Pieces
 import ludo.core.net.PlayerDto
 import ludo.core.net.Protocol
 import ludo.core.net.Refusal
 import ludo.core.net.TableDto
 import ludo.core.net.Transport
+import ludo.core.net.VoiceNote
 import ludo.core.net.toDto
 import ludo.core.net.toState
 import ludo.core.rules.Event
@@ -37,6 +39,8 @@ class GuestSession(
     /** Only ever different in a test. */
     private val rulesVersion: Int = RULES_VERSION,
     private val forgery: Forgery? = null,
+    /** Only ever false in a test: an app from before voice notes. */
+    private val voice: Boolean = true,
     clock: () -> Long = System::nanoTime,
 ) : TableSession(), Transport.Listener {
 
@@ -66,6 +70,12 @@ class GuestSession(
     private val unheard = ArrayList<ChatLine>()
     private var caughtUp = false
     private val pace = Pace(Chat.MOST, Chat.WINDOW_NANOS, clock)
+
+    // Voice notes: the sounds of those in the chat, by who sent them and their number.
+    private val sounds = HashMap<Pair<Int, Int>, ByteArray>()
+    private val pieces = Pieces()
+    private val notePace = Pace(VoiceNote.MOST, VoiceNote.WINDOW_NANOS, clock)
+    private var hostVoice = false
 
     // What this phone has already sent for the roll in flight on this connection.
     private var sentCommit = 0
@@ -161,6 +171,34 @@ class GuestSession(
         return true
     }
 
+    /** The host's app is from before voice notes. */
+    val hostIsOlder: Boolean get() = synced && !hostVoice
+
+    override fun canSpeak(): Boolean = canTalk() && hostVoice && voice
+
+    override fun speak(sound: ByteArray): Boolean {
+        val ms = VoiceNote.lengthMs(sound)
+        if (ms == null || !canSpeak() || unheard.size >= Chat.MOST || !notePace.take()) return false
+        val line = ChatLine(seat, Random.nextInt(), VoiceNote.label(ms), ms)
+        sounds[line.seat to line.ref] = sound
+        unheard += line
+        ask(line)
+        listener?.onChanged()
+        return true
+    }
+
+    override fun soundOf(line: ChatLine): ByteArray? = sounds[line.seat to line.ref]
+
+    override fun fetch(line: ChatLine) {
+        if (line.note > 0 && canSpeak() && soundOf(line) == null) send(Msg.AskFetch(line.seat, line.ref))
+    }
+
+    /** Send one of this player's own lines, words or sound. */
+    private fun ask(line: ChatLine) {
+        val sound = soundOf(line)
+        if (sound == null) send(Msg.AskSay(line.ref, line.text)) else for (piece in Pieces.of(sound)) send(Msg.AskNote(line.ref, piece))
+    }
+
     /** Tell the host this player is going for good. */
     fun leave() = send(Msg.Leave)
 
@@ -189,6 +227,7 @@ class GuestSession(
             is Msg.Table -> if (synced && sensible(msg.table)) table = msg.table
             is Msg.Links -> links = msg.links.filterKeys { it in 0 until SEATS }.mapValues { it.value.take(40) }
             is Msg.Said -> if (synced) hear(msg.line)
+            is Msg.Note -> if (synced) onNote(msg)
             is Msg.Reacted -> {
                 val face = Face.entries.getOrNull(msg.face)
                 if (face == null || !seated(msg.seat)) refused++ else listener?.onReacted(msg.seat, face)
@@ -204,7 +243,7 @@ class GuestSession(
 
     private fun hello() {
         val s = state
-        send(Msg.Hello(rulesVersion, myName, matchId, s?.seq ?: 0, s?.hash() ?: 0L))
+        send(Msg.Hello(rulesVersion, myName, matchId, s?.seq ?: 0, s?.hash() ?: 0L, voice))
     }
 
     private fun onFull(msg: Msg.Full) {
@@ -233,6 +272,7 @@ class GuestSession(
         state = theirs
         synced = true
         admitted = true
+        hostVoice = msg.voice
         askedAt = -1
         sentCommit = 0
         sentNonce = 0
@@ -248,7 +288,28 @@ class GuestSession(
 
     private fun seated(seat: Int): Boolean = seat in 0 until SEATS && state?.inGame?.get(seat) == true
 
-    private fun fine(line: ChatLine): Boolean = seated(line.seat) && Chat.clean(line.text) == line.text
+    private fun fine(line: ChatLine): Boolean = seated(line.seat) && Chat.clean(line.text) == line.text && line.note in 0..VoiceNote.LONGEST_MS
+
+    private fun onNote(msg: Msg.Note) {
+        if (!voice || !seated(msg.seat) || !pieces.take(msg.piece)) {
+            refused++
+            return
+        }
+        val sound = pieces.whole ?: return
+        if (VoiceNote.lengthMs(sound) == null) {
+            refused++
+            return
+        }
+        // Its line comes next. Only one at a time may be here without.
+        tidy()
+        sounds[msg.seat to msg.ref] = sound
+    }
+
+    /** Let go of the sound of whatever is no longer in the chat. */
+    private fun tidy() {
+        val kept = chat.mapTo(HashSet()) { it.seat to it.ref }
+        sounds.keys.retainAll(kept)
+    }
 
     private fun hear(line: ChatLine) {
         if (!fine(line)) {
@@ -258,6 +319,7 @@ class GuestSession(
         if (lines.any { it.seat == line.seat && it.ref == line.ref }) return
         unheard.removeAll { it.ref == line.ref && line.seat == seat }
         lines = (lines + line).takeLast(Chat.KEEP)
+        tidy()
         listener?.onSaid(line)
     }
 
@@ -266,7 +328,8 @@ class GuestSession(
         val before = lines.mapTo(HashSet()) { it.seat to it.ref }
         lines = record.takeLast(Chat.KEEP).filter(::fine)
         unheard.removeAll { mine -> lines.any { it.seat == seat && it.ref == mine.ref } }
-        for (line in unheard) send(Msg.AskSay(line.ref, line.text))
+        for (line in unheard) ask(line)
+        tidy()
         // Just started, this phone cannot tell what its player has already read.
         if (caughtUp) lines.filter { it.seat to it.ref !in before }.forEach { listener?.onSaid(it) }
         caughtUp = true

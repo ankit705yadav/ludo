@@ -61,9 +61,13 @@ class MainActivity : ComponentActivity() {
         val test = if (TESTING) intent.getStringExtra("test") else null
         if (test != null) {
             // adb shell am start -n app.ludo.p2p/.MainActivity --es test host --ei players 4 --ei events 200 --el seed 7
-            // test: host, join (with --es ticket), local, go, or say (with --es text T). See scripts/table-test.sh.
+            // test: host, join (with --es ticket), local, go, say (with --es text T) or record (with --ei ms N). See scripts/table-test.sh.
             if (test == "say") {
                 model.sayForTest(intent.getStringExtra("text").orEmpty())
+                return
+            }
+            if (test == "record") {
+                model.recordForTest(intent.getIntExtra("ms", 2_000).toLong())
                 return
             }
             val script = TestScript(

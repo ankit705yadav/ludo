@@ -18,9 +18,12 @@ import ludo.core.net.Face
 import ludo.core.net.MemoryHub
 import ludo.core.net.Msg
 import ludo.core.net.Names
+import ludo.core.net.Piece
+import ludo.core.net.Pieces
 import ludo.core.net.Protocol
 import ludo.core.net.Refusal
 import ludo.core.net.Transport
+import ludo.core.net.VoiceNote
 import ludo.core.rules.Event
 import ludo.core.rules.GameState
 import ludo.core.rules.HOME
@@ -61,12 +64,12 @@ class TableTest {
         }
     }
 
-    private class Table(guests: Int, start: Boolean = true, crookedHost: Boolean = false) {
+    private class Table(guests: Int, start: Boolean = true, crookedHost: Boolean = false, hostVoice: Boolean = true, private val mute: Set<String> = emptySet()) {
         val net = MemoryHub()
         val hostKeeper = MemoryKeeper()
         var now = 0L
         var host = HostSession(
-            net.host, "host", "Hana", 42L, null, hostKeeper, forgery = if (crookedHost) Halves.SIXES else null, clock = { now },
+            net.host, "host", "Hana", 42L, null, hostKeeper, forgery = if (crookedHost) Halves.SIXES else null, voice = hostVoice, clock = { now },
         )
         val phones = (1..guests).map { Phone("g$it") }
         val rng = Rng(3)
@@ -83,7 +86,7 @@ class TableTest {
 
         fun sitDown(p: Phone, version: Int = RULES_VERSION, cheat: Boolean = false) {
             p.line = net.guest(p.id)
-            p.session = GuestSession(p.line, "Name ${p.id}", p.keeper.saved, p.keeper, version, if (cheat) Halves.SIXES else null) { now }
+            p.session = GuestSession(p.line, "Name ${p.id}", p.keeper.saved, p.keeper, version, if (cheat) Halves.SIXES else null, voice = p.id !in mute) { now }
             p.line.connect()
         }
 
@@ -681,6 +684,236 @@ class TableTest {
         for (s in listOf(long, "x".repeat(Chat.MAX - 1) + " y", " a\n")) assertEquals(Chat.clean(s), Chat.clean(Chat.clean(s)!!))
     }
 
+    // ------------------------------------------------------------- voice notes
+
+    /** As a recorder would write it: a header on every 64 ms, and something in between. */
+    private fun note(ms: Int, seed: Int = 1, body: Int = 185, rate: Int = 8, channels: Int = 1, profile: Int = 1): ByteArray {
+        val size = body + 7
+        val random = java.util.Random(seed.toLong())
+        return ByteArray(size * (ms / 64)).also { out ->
+            random.nextBytes(out)
+            for (at in out.indices step size) {
+                val head = intArrayOf(
+                    0xff, 0xf1, profile shl 6 or (rate shl 2) or (channels shr 2), channels and 3 shl 6 or (size shr 11), size shr 3 and 255, size and 7 shl 5 or 0x1f, 0xfc,
+                )
+                head.forEachIndexed { i, b -> out[at + i] = b.toByte() }
+            }
+        }
+    }
+
+    private fun Table.hold(line: ChatLine) = sessions.map { it.soundOf(line)?.toList() }
+
+    @Test
+    fun aVoiceNoteReachesEveryoneWhole() {
+        val t = Table(3)
+        val ears = t.sessions.map(::Ear)
+        val long = note(15_000)
+        assertTrue("more than one piece", Pieces.of(long).size > 4)
+        assertTrue(t.phones[1].session.speak(long))
+        assertTrue(t.phones[1].session.isSending(t.phones[1].session.chat.single()))
+        t.net.pump()
+        val short = note(1_280, seed = 2)
+        assertTrue(t.host.speak(short))
+        t.net.pump()
+        for (e in ears) assertEquals(listOf("2: \uD83C\uDFA4 Voice note, 15 s", "0: \uD83C\uDFA4 Voice note, 1 s"), e.heard)
+        val (a, b) = t.host.chat
+        assertEquals(listOf(14_976, 1_280), listOf(a.note, b.note))
+        for (s in t.sessions) assertEquals(t.host.chat, s.chat)
+        for (held in t.hold(a)) assertEquals(long.toList(), held)
+        for (held in t.hold(b)) assertEquals(short.toList(), held)
+        assertFalse(t.phones[1].session.isSending(a))
+        t.play(20)
+        t.assertClean()
+    }
+
+    @Test
+    fun aNoteIsWholeWhenItIsAnnounced() {
+        val t = Table(2)
+        val early = ArrayList<String>()
+        for (s in t.sessions) s.listener = object : TableSession.Listener {
+            override fun onSaid(line: ChatLine) {
+                if (s.soundOf(line) == null) early += "${s.mySeat}"
+            }
+        }
+        t.phones[0].session.speak(note(9_000))
+        t.net.pump()
+        assertEquals(emptyList<String>(), early)
+    }
+
+    @Test
+    fun aNoteLostWithTheConnectionIsSentAgainAndHeardOnce() {
+        val sound = note(6_000)
+        val messages = Pieces.of(sound).size * 2 + 6
+        for (carried in 0..messages) {
+            val t = Table(2)
+            val p = t.phones[0]
+            val ears = t.sessions.map(::Ear)
+            assertTrue(p.session.speak(sound))
+            repeat(carried) { t.net.step() }
+            t.net.drop(p.id)
+            p.line.connect()
+            t.net.pump()
+            for (e in ears) assertEquals("cut after $carried", 1, e.heard.size)
+            val line = t.host.chat.single()
+            for (held in t.hold(line)) assertEquals("cut after $carried", sound.toList(), held)
+            assertFalse(p.session.isSending(line))
+            // And for someone who was only listening.
+            t.now += VoiceNote.WINDOW_NANOS
+            val q = t.phones[1]
+            p.session.speak(sound)
+            repeat(carried) { t.net.step() }
+            t.net.drop(q.id)
+            q.line.connect()
+            t.net.pump()
+            assertEquals("cut after $carried", 2, ears[2].heard.size)
+            t.assertClean()
+        }
+    }
+
+    @Test
+    fun aMissedNoteCanBeFetched() {
+        val t = Table(2)
+        val away = t.phones[0]
+        t.net.drop(away.id)
+        val sound = note(4_000)
+        t.host.speak(sound)
+        t.net.pump()
+        away.line.connect()
+        t.net.pump()
+        val line = away.session.chat.single()
+        assertNull("only that there was one", away.session.soundOf(line))
+        away.session.fetch(line)
+        t.net.pump()
+        assertEquals(sound.toList(), away.session.soundOf(line)!!.toList())
+        // One that is too old to be had is no trouble to anyone.
+        away.line.send(Protocol.encode(Msg.AskFetch(0, 12345)))
+        t.net.pump()
+        t.assertClean()
+    }
+
+    @Test
+    fun anOlderAppIsToldInWords() {
+        val t = Table(2, mute = setOf("g1"))
+        val ears = t.sessions.map(::Ear)
+        var sentSound = 0
+        t.net.tamper = { peer, frame ->
+            if (peer == "g1" && Protocol.decode(frame) is Msg.Note) sentSound++
+            frame
+        }
+        t.phones[1].session.speak(note(6_000))
+        t.net.pump()
+        assertEquals("nothing it could not use", 0, sentSound)
+        for (e in ears) assertEquals(listOf("2: \uD83C\uDFA4 Voice note, 6 s"), e.heard)
+        t.play(20)
+        t.assertClean()
+        // What an app from before notes makes of the line itself.
+        val line = Protocol.encode(Msg.Said(t.host.chat.single())).decodeToString()
+        assertTrue(line, "\"text\":\"" in line && "\"note\":" in line)
+        assertFalse("words are sent just as they were", "note" in Protocol.encode(Msg.Said(ChatLine(0, 1, "hi"))).decodeToString())
+    }
+
+    @Test
+    fun anOlderHostIsNeverSentANote() {
+        val t = Table(1, hostVoice = false)
+        val g = t.phones[0].session
+        assertTrue(g.canTalk())
+        assertFalse(g.canSpeak())
+        assertTrue(g.hostIsOlder)
+        assertFalse(g.speak(note(3_000)))
+        assertFalse(t.host.canSpeak())
+        t.net.pump()
+        t.assertClean()
+        assertFalse(Table(1).phones[0].session.hostIsOlder)
+    }
+
+    @Test
+    fun onlyAProperNoteIsPassedOn() {
+        assertEquals(4_992, VoiceNote.lengthMs(note(5_000)))
+        assertEquals(VoiceNote.MAX_MS, VoiceNote.lengthMs(note(15_000 + 64)).let { it!! / 1000 * 1000 })
+        val good = note(5_000)
+        val bad = mapOf(
+            "empty" to ByteArray(0),
+            "noise" to ByteArray(5_000) { it.toByte() },
+            "cut short" to good.copyOf(good.size - 1),
+            "a tail" to good + 1,
+            "too long" to note(17_000),
+            "too heavy" to note(15_000, body = 600),
+            "44.1 kHz" to note(5_000, rate = 4),
+            "stereo" to note(5_000, channels = 2),
+            "another profile" to note(5_000, profile = 0),
+        )
+        for ((what, sound) in bad) assertNull(what, VoiceNote.lengthMs(sound))
+
+        val t = Table(2)
+        val g = t.phones[0]
+        assertFalse(g.session.speak(bad.getValue("noise")))
+        // A changed app that sends it all the same.
+        var refused = 0
+        for ((what, sound) in bad - "empty" - "too heavy") {
+            for (p in Pieces.of(sound)) g.line.send(Protocol.encode(Msg.AskNote(1, p)))
+            t.net.pump()
+            assertEquals(what, ++refused, t.host.refused)
+        }
+        val fine = Pieces.of(note(15_000))
+        val broken = listOf(
+            listOf(Piece(0, 1, "not base 64!")), listOf(Piece(0, 0, "")), listOf(Piece(0, 1000, fine[0].data)), listOf(Piece(-1, 2, fine[0].data)), listOf(fine[1]),
+            listOf(fine[0], fine[2]), listOf(Piece(0, 1, "A".repeat(12 * 1024))),
+        )
+        for (pieces in broken) {
+            for (p in pieces) g.line.send(Protocol.encode(Msg.AskNote(2, p)))
+            t.net.pump()
+            assertEquals(++refused, t.host.refused)
+        }
+        assertEquals(emptyList<ChatLine>(), t.host.chat)
+        // None of it gets in the way of the next.
+        assertTrue(g.session.speak(good))
+        t.net.pump()
+        assertEquals(1, t.host.chat.size)
+        assertEquals(refused, t.host.refused)
+    }
+
+    @Test
+    fun aGuestIsAsCarefulWithTheHost() {
+        val t = Table(1)
+        val g = t.phones[0]
+        val sound = note(2_000)
+        val worse = listOf(Msg.Note(3, 1, Pieces.of(sound)[0]), Msg.Note(0, 1, Piece(0, 1, "AAAA")), Msg.Said(ChatLine(0, 1, "x", -1)), Msg.Said(ChatLine(0, 1, "x", 60_000)))
+        for (m in worse) t.net.host.send(g.id, Protocol.encode(m))
+        t.net.pump()
+        assertEquals(worse.size, g.session.refused)
+        // Sound that is never announced does not pile up.
+        for (ref in 1..50) for (p in Pieces.of(sound)) t.net.host.send(g.id, Protocol.encode(Msg.Note(0, ref, p)))
+        t.net.pump()
+        assertEquals(1, (1..50).count { g.session.soundOf(ChatLine(0, it, "")) != null })
+    }
+
+    @Test
+    fun notesAreRationed() {
+        val t = Table(1)
+        val g = t.phones[0]
+        val sound = note(1_000)
+        repeat(VoiceNote.MOST) {
+            assertTrue(g.session.speak(sound))
+            assertTrue(t.host.speak(sound))
+        }
+        assertFalse(g.session.speak(sound))
+        assertFalse(t.host.speak(sound))
+        assertTrue("words are counted apart", g.session.say("still here"))
+        t.net.pump()
+        repeat(30) { n -> for (p in Pieces.of(sound)) g.line.send(Protocol.encode(Msg.AskNote(n, p))) }
+        t.net.pump()
+        assertEquals(VoiceNote.MOST * 2, t.host.chat.count { it.seat == 2 && it.note > 0 })
+        // The sound goes when the line does.
+        val first = t.host.chat.first()
+        for (round in 1..10) {
+            t.now += Chat.WINDOW_NANOS
+            repeat(Chat.MOST) { t.host.say("$round $it") }
+        }
+        t.net.pump()
+        assertEquals(listOf(null, null), t.hold(first))
+        t.assertClean()
+    }
+
     @Test
     fun aFullRecordFitsInOneMessage() {
         val t = Table(3)
@@ -692,6 +925,8 @@ class TableTest {
         val s = t.host.state!!
         val full = Msg.Full(RULES_VERSION, s.matchId, 1, ludo.core.net.TableDto(emptyList()), SavedTable.of(s).state, s.hash(), t.host.chat)
         assertTrue(Protocol.encode(full).size < 32 * 1024)
+        // Nor may a piece of a note come near the longest frame there can be.
+        for (p in Pieces.of(note(15_000))) assertTrue(Protocol.encode(Msg.Note(3, Int.MIN_VALUE, p)).size < 9 * 1024)
     }
 
     // -------------------------------------------------------------------- other

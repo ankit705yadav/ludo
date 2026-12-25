@@ -28,6 +28,9 @@ class Sfx(context: Context) {
     private val turn = IntArray(Sound.entries.size)
     private val loaded = HashSet<Int>()
 
+    /** How loud the game may be, 0 to 1. It gives way to voices. */
+    var level = 1f
+
     init {
         pool.setOnLoadCompleteListener { _, id, status ->
             if (status == 0) synchronized(loaded) { loaded.add(id) }
@@ -60,7 +63,8 @@ class Sfx(context: Context) {
         val kind = turn[sound.ordinal]
         turn[sound.ordinal] = (kind + 1) % sound.kinds
         val id = synchronized(loaded) { ids[sound.ordinal][kind].takeIf { it in loaded } } ?: return
-        val v = volume.coerceIn(0f, 1f)
+        val v = (volume * level).coerceIn(0f, 1f)
+        if (v == 0f) return
         pool.play(id, v, v, 1, 0, rate.coerceIn(0.5f, 2f))
     }
 

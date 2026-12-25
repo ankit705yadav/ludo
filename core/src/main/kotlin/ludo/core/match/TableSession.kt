@@ -100,6 +100,18 @@ abstract class TableSession {
 
     open fun react(face: Face): Boolean = false
 
+    /** Whether voice notes can be sent. False while [canTalk] is, and at a table whose host has an app too old for them. */
+    open fun canSpeak(): Boolean = false
+
+    /** Send a voice note, as [ludo.core.net.VoiceNote] describes it. False if it was not sent. */
+    open fun speak(sound: ByteArray): Boolean = false
+
+    /** The sound of a voice note, or null while it is not on this phone. */
+    open fun soundOf(line: ChatLine): ByteArray? = null
+
+    /** Ask for the sound of a note that was sent while this phone was away. [Listener.onChanged] tells when it is here. */
+    open fun fetch(line: ChatLine) {}
+
     fun isMyTurn(): Boolean {
         val s = state ?: return false
         return !s.isOver && (mySeat == null || mySeat == s.toMove)

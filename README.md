@@ -57,14 +57,29 @@ and is not coming back, the player who made the game can remove them.
 Tap the word **Connected** during a game to see how each phone is reached,
 directly or through a relay, and whether anything had to be repaired.
 
-**React** shows a face over your corner of everyone's board for a moment, and
-**Chat** sends a message. Both go through the phone that made the game, like
-the moves do, and nobody outside the table can read them. That phone keeps the
-last 40 messages in memory for anyone who was away; nothing said is written to
-disk, and it is gone when the app on that phone closes.
+**React** shows an emoji over your corner of everyone's board for a moment, and
+**Chat** sends a message. Both can also be held: slide to an emoji, or to one of
+the lines people say most, and let go to send it. Letting go anywhere else sends
+nothing.
 
-All phones need the same version of the app. If they differ, the game says so
-and does not start.
+Hold the **microphone** to send a voice note of up to 15 seconds. Let go to send
+it, or slide to the left to throw it away. A note from someone else plays by
+itself, unless your phone is on silent or vibrate, and can be played again from
+the chat. The app asks for the microphone the first time you hold it, and
+everything else works without.
+
+All of it goes through the phone that made the game, like the moves do, and
+nobody outside the table can read or hear it. That phone keeps the last 40
+messages in memory for anyone who was away; nothing said is kept on disk, and it
+is gone when the app on that phone closes.
+
+A piece standing on a safe square has petals round it for as long as it stands
+there: it cannot be sent back.
+
+Phones need versions of the app that play by the same rules, which is any from
+0.2.0 on. If they differ, the game says so and does not start. Voice notes need
+0.5.0 on the phone that made the game, and an older app shows only that there
+was one.
 
 ## The rules it plays
 
@@ -204,8 +219,7 @@ recording of a die, and the launcher icon, which the same code sews when you run
   one lamp, up and to the left. It is plain Kotlin, so it looks the same on
   every version of Android and can be tested, and looked at, on a computer.
 - `Needle.kt` has the stitches, `Border.kt` the figures along the two ends,
-  `ClothPainter.kt` the board, `Pieces.kt` the pieces, die and table, and
-  `Faces.kt` the six reactions.
+  `ClothPainter.kt` the board, and `Pieces.kt` the pieces, die and table.
 - `Studio.kt` turns these into pictures away from the main thread, once, and
   keeps them. While one is being made the cloth lies rolled up on the table.
 - `audio/Synth.kt` does the same for sound: each one is worked out from what is
@@ -236,7 +250,8 @@ the app in `assets/Khand-OFL.txt`.
 Two phones on either side of a rule change would disagree, so when you make one:
 
 1. raise `RULES_VERSION` in `GameState.kt`, which makes phones on different
-   versions refuse to play each other (do the same if you change the messages);
+   versions refuse to play each other (do the same if you change a message the
+   game waits for; an app passes over messages it does not know);
 2. run `./gradlew :core:test` and copy the new value it prints into
    `DeterminismCheck.GOLDEN` in `core/.../match/Bot.kt`;
 3. install the new build on every phone.

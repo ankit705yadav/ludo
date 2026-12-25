@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -25,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -78,7 +80,12 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
     val up = watch(controller, ::isUp)
     val sentenceNow = watch(controller, ::notice)
     val passing = watch(controller, ::passing)
-    // Measured without the keyboard, which must not shrink the cloth that is being played on.
+    val panel = remember(controller) {
+        // Moved and not made again if the layout changes, or whoever is writing would lose the keyboard.
+        movableContentOf { notice: String, m: Modifier -> ChatPanel(controller, notice, draft, { draft = it }, { chatting = false }, m) }
+    }
+    // The size of the screen without regard to the keyboard, which must not
+    // shrink the cloth that is being played on, or turn the layout on its side.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Room is set aside for the sentence and the buttons first, so that the
         // cloth never changes size while a game is going on.
@@ -121,16 +128,15 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
                     }
                 }
             }
-            val panel = @Composable { m: Modifier -> ChatPanel(controller, sentenceNow, draft, { draft = it }, { chatting = false }, m) }
             if (beside) {
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.zIndex(-1f).width(across), contentAlignment = Alignment.Center) { small() }
-                    panel(Modifier.weight(1f).fillMaxHeight())
+                    panel(sentenceNow, Modifier.weight(1f).fillMaxHeight().imePadding())
                 }
             } else {
-                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxSize().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (!typing) small()
-                    panel(Modifier.weight(1f).fillMaxWidth())
+                    panel(sentenceNow, Modifier.weight(1f).fillMaxWidth())
                 }
             }
             return@BoxWithConstraints
@@ -166,7 +172,7 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
             }
             if (blocking != null) LinkButton("Remove ${session.nameOf(blocking)} from the game", onClick = { removing = blocking })
         }
-        val talk = @Composable { if (!local) TalkBar(controller, onChat = { chatting = true }) }
+        val talk = @Composable { if (!local) TalkBar(controller, maxHeight - 64.dp, onChat = { chatting = true }) }
 
         if (beside) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
@@ -239,7 +245,7 @@ private fun Over(controller: GameController, plan: ClothPlan) {
                 .offset { IntOffset((at.x - plan.width / 2).roundToInt(), (at.y - plan.height / 2).roundToInt()) }
                 .size(density.run { wide.toDp() }),
         ) {
-            BubbleView(bubble, if (seat == session.mySeat) "You" else session.nameOf(seat), seat, Modifier.fillMaxSize())
+            BubbleView(controller, bubble, if (seat == session.mySeat) "You" else session.nameOf(seat), seat, Modifier.fillMaxSize())
         }
     }
 }

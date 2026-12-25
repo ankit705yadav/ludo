@@ -9,16 +9,21 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.ludo.p2p.audio.NotePlayer
+import app.ludo.p2p.audio.Recorder
 import app.ludo.p2p.audio.Sfx
 import app.ludo.p2p.audio.Sound
 import app.ludo.p2p.data.IdentityStore
 import app.ludo.p2p.data.MatchStore
 import app.ludo.p2p.data.Mode
 import app.ludo.p2p.data.SavedMatch
+import java.security.SecureRandom
+import kotlin.random.Random
 import ludo.core.match.Bot
 import ludo.core.match.GuestSession
 import ludo.core.match.HostSession
@@ -27,6 +32,7 @@ import ludo.core.match.Rng
 import ludo.core.match.TableSession
 import ludo.core.net.ChatLine
 import ludo.core.net.Face
+import ludo.core.net.VoiceNote
 import ludo.core.rules.Effect
 import ludo.core.rules.GameState
 import ludo.core.rules.NOBODY
@@ -36,8 +42,6 @@ import ludo.core.rules.SEATS
 import ludo.net.IrohGuestTransport
 import ludo.net.IrohHubTransport
 import ludo.net.IrohTransport
-import java.security.SecureRandom
-import kotlin.random.Random
 
 /**
  * The program takes this device's turns, for the automatic table check: until
@@ -51,8 +55,11 @@ class TestScript(val stopAt: Int, val players: Int, seed: Long) {
 /** Things worth a touch of the vibrator, each unlike the others. */
 enum class Feel { LANDED, CAPTURED, HOME, TURN }
 
-/** Something a player said, or a [face] they pulled, shown over their corner for [left] more nanoseconds. */
-class Bubble(val text: String, val face: Face?, var left: Long)
+/** Something a player said, or a [face] they pulled, shown over their corner for [left] more nanoseconds. A [note] stays until it has been heard. */
+class Bubble(val text: String, val face: Face?, var left: Long, val note: ChatLine? = null)
+
+/** A word of help over the buttons, for [left] more nanoseconds. With [settings], tapping it opens the phone's settings for this app. */
+class Hint(val text: String, val settings: Boolean, var left: Long)
 
 /** The colours are who the players are when they share a phone. */
 val COLOUR_NAMES = listOf("Red", "Green", "Yellow", "Blue")
@@ -221,6 +228,8 @@ class GameController(
     fun background() {
         if (!foreground) return
         foreground = false
+        cancelRecording()
+        player.stop()
         leftAt = SystemClock.elapsedRealtime()
         if (online) handler.postDelayed(letGo, GRACE_MS)
     }
@@ -268,6 +277,8 @@ class GameController(
         session.listener = null
         keeper.stop()
         transport?.close()
+        recorder.release()
+        player.stop()
         sfx.release()
     }
 
@@ -283,12 +294,17 @@ class GameController(
 
     override fun onSaid(line: ChatLine) {
         // What is read in the chat need not be said again over the cloth.
-        if (!chatIsOpen) bubbles[line.seat] = Bubble(line.text, null, WORDS_NANOS)
+        if (!chatIsOpen) bubbles[line.seat] = Bubble(line.text, null, WORDS_NANOS, line.takeIf { it.note > 0 })
         if (line.seat != session.mySeat) {
             if (!chatIsOpen) unread++
-            pop(Sound.TALK)
+            // One that was missed has no sound yet, and waits in the chat to be asked for.
+            val sound = if (line.note > 0) session.soundOf(line) else null
+            if (sound != null && foreground && player.mayBeHeard) player.add(line, sound) else pop(Sound.TALK)
         }
-        if (report) Log.i(TEST_TAG, "said seat=${line.seat} text=${line.text}")
+        if (report) {
+            Log.i(TEST_TAG, "said seat=${line.seat} text=${line.text}")
+            session.soundOf(line)?.let { Log.i(TEST_TAG, "noted seat=${line.seat} ms=${line.note} sum=${sum(it)}") }
+        }
         revision++
     }
 
@@ -314,9 +330,143 @@ class GameController(
     private fun ageBubbles(elapsed: Long) {
         for (i in bubbles.indices) {
             val b = bubbles[i] ?: continue
+            if (b.note != null && player.isDue(b.note)) continue
             b.left -= elapsed
             if (b.left > 0) continue
             bubbles[i] = null
+            revision++
+        }
+    }
+
+    // --------------------------------------------------------- voice notes
+
+    private val recorder = Recorder(app)
+    private val player = NotePlayer(app) {
+        balance()
+        revision++
+    }
+
+    /** When the recording under way began, on the clock that counts since the phone was started, or 0. */
+    var recordingSince by mutableLongStateOf(0L)
+        private set
+
+    /** How loud whoever is recording is, 0 to 1. */
+    val recordingLevel: Float get() = recorder.level
+
+    var hint by mutableStateOf<Hint?>(null)
+        private set
+
+    /** The note being played, and how much of it has been heard. */
+    val playing: ChatLine? get() = player.line
+    var heard by mutableFloatStateOf(0f)
+        private set
+
+    /** The note that was tapped before its sound was here, and how long that has been. */
+    var fetching: ChatLine? = null
+        private set
+    private var fetchNanos = 0L
+
+    /** Notes the host no longer has. */
+    private val gone = HashSet<ChatLine>()
+
+    fun isGone(line: ChatLine): Boolean = line in gone
+
+    fun tell(text: String, settings: Boolean = false) {
+        hint = Hint(text, settings, HINT_NANOS)
+    }
+
+    fun hintTaken() {
+        hint = null
+    }
+
+    /** Voices first: the game is silent while one is recorded and keeps low while one is played. */
+    private fun balance() {
+        sfx.level = if (recordingSince != 0L) 0f else if (player.line != null) 0.3f else 1f
+    }
+
+    /** False, with a [hint] saying why, if there is no use in recording now. */
+    fun startRecording(): Boolean {
+        if (closed || !foreground || recordingSince != 0L) return false
+        if (!session.canSpeak()) {
+            tell(if (guest?.hostIsOlder == true) "The phone that made this game needs the newest Ludo for voice notes." else NO_LINE)
+            return false
+        }
+        hint = null
+        recordingSince = SystemClock.elapsedRealtime()
+        player.held = true
+        balance()
+        recorder.start {
+            if (recordingSince == 0L) return@start
+            endRecording()
+            tell("The microphone cannot be used right now. Another app may have it.")
+        }
+        return true
+    }
+
+    /** Send what was recorded. */
+    fun finishRecording() {
+        if (recordingSince == 0L) return
+        val ms = SystemClock.elapsedRealtime() - recordingSince
+        if (ms < VoiceNote.MIN_MS) {
+            cancelRecording()
+            tell("Hold to record, and let go to send.")
+            return
+        }
+        endRecording()
+        recorder.finish { sound ->
+            when {
+                closed -> {}
+                sound == null -> tell("Nothing was recorded. Try again.")
+                !session.speak(sound) -> tell(if (session.canSpeak()) "That was a lot at once. Wait a little and try again." else NO_LINE)
+            }
+        }
+    }
+
+    fun cancelRecording() {
+        if (recordingSince == 0L) return
+        endRecording()
+        recorder.cancel()
+    }
+
+    private fun endRecording() {
+        recordingSince = 0L
+        player.held = false
+        balance()
+    }
+
+    /** Play a note from the chat, or stop it if it is the one being played. */
+    fun play(line: ChatLine) {
+        if (player.line == line) return player.stop()
+        val sound = session.soundOf(line)
+        if (sound != null) {
+            fetching = null
+            player.play(line, sound)
+        } else {
+            fetching = line
+            fetchNanos = 0L
+            session.fetch(line)
+        }
+        revision++
+    }
+
+    private fun ageVoices(elapsed: Long) {
+        if (recordingSince != 0L && SystemClock.elapsedRealtime() - recordingSince >= VoiceNote.MAX_MS) finishRecording()
+        val now = if (player.line == null) 0f else player.progress
+        if (now != heard) heard = now
+        hint?.let { h ->
+            h.left -= elapsed
+            if (h.left <= 0) hint = null
+        }
+        val wanted = fetching ?: return
+        val sound = session.soundOf(wanted)
+        fetchNanos += elapsed
+        if (sound != null) {
+            fetching = null
+            player.play(wanted, sound)
+            revision++
+        } else if (fetchNanos > FETCH_NANOS) {
+            fetching = null
+            gone += wanted
             revision++
         }
     }
@@ -363,6 +513,7 @@ class GameController(
         val holder = if (over) NOBODY else dieHolder
         val jumped = scene.follow(elapsed, holder, isNear(holder), winner)
         ageBubbles(elapsed)
+        ageVoices(elapsed)
         if (!still || jumped || scene.isMoving) tick++
         if (stage.isIdle != wasIdle || stage.note !== shownNote || stage.dieSeat != shownSeat) {
             wasIdle = stage.isIdle
@@ -468,6 +619,14 @@ class GameController(
         )
     }
 
+    /** The same number the terminal player prints, to tell whether two phones hold the same sound. */
+    private fun sum(sound: ByteArray): Long = java.util.zip.CRC32().apply { update(sound) }.value
+
+    /** Hold the microphone for [ms], as a finger would. */
+    fun recordForTest(ms: Long) {
+        if (startRecording()) handler.postDelayed(::finishRecording, ms)
+    }
+
     private fun autoplay() {
         val script = test ?: return
         if (host != null && host.state == null && host.players.count { it.here } >= script.players) host.start()
@@ -486,6 +645,9 @@ class GameController(
         private const val STALLED_AFTER_NANOS = 30_000_000_000L
         private const val WORDS_NANOS = 4_500_000_000L
         private const val FACE_NANOS = 2_600_000_000L
+        private const val HINT_NANOS = 4_000_000_000L
+        private const val FETCH_NANOS = 8_000_000_000L
+        private const val NO_LINE = "Not connected. You can speak again when you are back at the table."
         private const val LINKS_EVERY_NANOS = 3_000_000_000L
 
         /** How long the connection is left open after the app leaves the screen. */

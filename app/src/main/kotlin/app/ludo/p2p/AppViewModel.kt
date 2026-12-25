@@ -160,6 +160,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (TESTING) controller?.session?.say(text)
     }
 
+    fun recordForTest(ms: Long) {
+        if (TESTING) controller?.recordForTest(ms)
+    }
+
     private fun begin(mode: Mode, resumed: SavedMatch?, invite: String?, players: Int = 4, test: TestScript? = null) {
         controller?.leave()
         if (resumed == null) store.clear()

@@ -1,8 +1,7 @@
 package app.ludo.p2p.look
 
 import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -79,14 +78,27 @@ fun shadow(size: Int): Picture = Picture(size, size, IntArray(size * size) { i -
     (((1 - ease((d - 0.55f) / 0.45f)) * 150).toInt() shl 24) or Dye.TABLE_DEEP
 })
 
-/** The dark round a lamp's pool: clear in the middle, and as dark as it gets by half way out. */
-fun dusk(size: Int): Picture = Picture(size, size, IntArray(size * size) { i ->
-    val x = i % size + 0.5f - size / 2f
-    val y = i / size + 0.5f - size / 2f
-    val d = sqrt(x * x + y * y) / (size / 2f)
-    val t = if (d < 0.27f) 0.78f * ease((d - 0.10f) / 0.17f) else 0.78f + 0.22f * ease((d - 0.27f) / 0.28f)
-    ((t * 255).toInt() shl 24) or 0x070818
-})
+/**
+ * Laid under a piece that stands on a safe square: a wreath of small petals, as
+ * if the flower sewn there had opened round it. The rope round a piece that can
+ * be moved is a plain ring, so the two are told apart by their outline.
+ */
+fun wreath(cell: Float): Picture {
+    val size = (1.8f * cell).toInt()
+    val f = Fabric(size, size, cell, 17)
+    val n = Needle(f, size / 2f, size / 2f, cell, 0f, 1f, max(2f, cell * 0.085f), Chance(2))
+    val dark = Tint(Dye.IRON)
+    for (pass in 0..1) for (k in 0 until PETALS) {
+        val a = ((k + 0.5f) * 2 * PI / PETALS).toFloat()
+        val c = cos(a)
+        val s = sin(a)
+        if (pass == 0) n.leaf(c * 0.40f, s * 0.40f, c * 0.83f, s * 0.83f, 0.185f, dark, fat = 0.70f, slant = 0f)
+        else n.leaf(c * 0.40f, s * 0.40f, c * 0.785f, s * 0.785f, 0.145f, Tint(Dye.SAFE), fat = 0.70f, slant = 0f)
+    }
+    return Picture(size, size, f.lit())
+}
+
+private const val PETALS = 12
 
 /**
  * One face of the die: bone, a little yellow, with a fine grain, and pips

@@ -28,6 +28,9 @@ object Dye {
     const val IRON = 0x4A382C
     const val TWINE = 0x9A8560
 
+    /** The petals round a piece that is safe. Paler than anyone's yellow, and brighter than the path. */
+    const val SAFE = 0xFFE08A
+
     const val BONE = 0xEFE4CB
     const val PIP = 0x2A1C16
 

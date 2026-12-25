@@ -13,7 +13,7 @@ import kotlin.math.min
 class Hop(val seat: Int, val from: Int, val to: Int)
 
 /**
- * Everything on the cloth that moves for the eye alone: the light, the thread
+ * Everything on the cloth that moves for the eye alone: the thread
  * behind a moving piece, the dice in the air. It watches [Stage] and is never
  * waited for, so nothing here can slow a game down, and when the stage jumps
  * it lets go of everything at once.
@@ -53,12 +53,8 @@ class Scene(private val stage: Stage, private val sound: (Sound, Float) -> Unit 
     var needle = 1f
         private set
 
-    /** The corner that was lit and the corner that is, and how far the light has moved between them. */
-    var litFrom = NOBODY
-        private set
-    var lit = NOBODY
-        private set
-    var lightShift = 1f
+    /** The seat the die is with, or NOBODY. */
+    var turn = NOBODY
         private set
 
     private var jumps = -1
@@ -68,10 +64,10 @@ class Scene(private val stage: Stage, private val sound: (Sound, Float) -> Unit 
     private var tosses = 0
     private var rolling = false
 
-    val isMoving: Boolean get() = lightShift < 1f || dice.any { it.isMoving } || forward.indices.any { forward[it] != goal(it) } || pulling || settled < 1f || hem < 1f || petal.any { it < 1f }
+    val isMoving: Boolean get() = dice.any { it.isMoving } || forward.indices.any { forward[it] != goal(it) } || pulling || settled < 1f || hem < 1f || petal.any { it < 1f }
 
     /**
-     * [holder] is the seat the die is with, or NOBODY to light the whole cloth.
+     * [holder] is the seat the die is with, or NOBODY when there is none to roll.
      * [near] is whether that seat sits at the bottom of the screen. True when
      * something changed at a stroke and has to be drawn again.
      */
@@ -91,9 +87,7 @@ class Scene(private val stage: Stage, private val sound: (Sound, Float) -> Unit 
             flight = null
             wasTumbling = stage.tumbling
             wasLanding = 1f
-            lit = holder
-            litFrom = holder
-            lightShift = 1f
+            turn = holder
             for (seat in 0 until SEATS) forward[seat] = goal(seat)
             for (d in dice) d.lie(d.shows)
             val roller = stage.dieSeat
@@ -103,16 +97,11 @@ class Scene(private val stage: Stage, private val sound: (Sound, Float) -> Unit 
             }
         }
 
-        if (holder != lit) {
-            litFrom = lit
-            lit = holder
-            lightShift = 0f
-        }
-        if (lightShift < 1f) lightShift = (lightShift + seconds / LIGHT_SECONDS).coerceAtMost(1f)
+        turn = holder
 
         for (seat in 0 until SEATS) {
             val goal = goal(seat)
-            forward[seat] = if (forward[seat] < goal) min(goal, forward[seat] + seconds / LIGHT_SECONDS) else max(goal, forward[seat] - seconds / LIGHT_SECONDS)
+            forward[seat] = if (forward[seat] < goal) min(goal, forward[seat] + seconds / PASS_SECONDS) else max(goal, forward[seat] - seconds / PASS_SECONDS)
         }
 
         val roller = stage.dieSeat
@@ -185,10 +174,10 @@ class Scene(private val stage: Stage, private val sound: (Sound, Float) -> Unit 
 
     private fun homeCount(seat: Int) = (0 until TOKENS).count { stage.shown[seat * TOKENS + it] == HOME }
 
-    private fun goal(seat: Int) = if (seat == lit) 1f else 0f
+    private fun goal(seat: Int) = if (seat == turn) 1f else 0f
 
     private companion object {
-        const val LIGHT_SECONDS = 0.45f
+        const val PASS_SECONDS = 0.45f
         const val PULL_SECONDS = 0.30f
         const val SETTLE_SECONDS = 0.70f
         const val PETAL_SECONDS = 0.75f

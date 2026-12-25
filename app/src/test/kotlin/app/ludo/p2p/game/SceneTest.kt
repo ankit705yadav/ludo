@@ -49,7 +49,7 @@ class SceneTest {
                 if (stage.die in 1..6 && stage.dieSeat != NOBODY) assertEquals("burst $burst at $frame ms", stage.die, faceUp(scene.dice[stage.dieSeat]))
                 for (d in scene.dice) assertEquals("each shows its own number", d.shows, faceUp(d))
                 for (d in scene.dice) assertEquals(0f, d.z, 0f)
-                assertEquals(if (s.isOver) NOBODY else s.toMove, scene.lit)
+                assertEquals(if (s.isOver) NOBODY else s.toMove, scene.turn)
             }
         }
     }
