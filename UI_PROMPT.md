@@ -179,7 +179,7 @@ Split `GameScreen.kt` as you go, since it is already over 600 lines. Give the cl
 
 ## This machine
 
-- `export JAVA_HOME=/home/ankit705yadav/.local/share/mise/installs/java/temurin-25` before `./gradlew`. Run `./gradlew --stop` after builds.
+- `export JAVA_HOME=<path to JDK 25>` before `./gradlew`. Run `./gradlew --stop` after builds.
 - Memory is short. Do not start a second emulator while one is running.
 - **I use the same emulator for other projects, often at the same time.** Before each use, check that nothing else is driving it (`pgrep -af 'adb .*emulator|am instrument'`) and wait for a quiet gap. Install and clear only `app.ludo.p2p`. Put back any screen size, text size or animation setting you change, and bring my app back to the front when you are done.
 - If none is running, start `QV_Pixel_API36` with `-read-only -no-snapshot -no-boot-anim -gpu host`.
