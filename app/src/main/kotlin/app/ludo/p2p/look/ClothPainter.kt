@@ -24,7 +24,7 @@ class Picture(val w: Int, val h: Int, val pixels: IntArray)
  */
 class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, private val seed: Long) {
     private val u = plan.cell
-    private val pad = plan.pad
+    private val pad = ClothPlan.PAD * u
     private val f = Fabric((plan.width + 2 * pad).toInt() + 1, (plan.height + 2 * pad).toInt() + 1, u, 17)
 
     /** Thread thickness. Never so thin that a phone cannot show it. */
@@ -35,13 +35,9 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
     private val bleached = Tint(Dye.BLEACHED)
 
     fun paint(): Picture {
-        if (plan.endless) {
-            f.lay(0f, 0f, f.w.toFloat(), f.h.toFloat(), Tint(Dye.KORA), 0f, uneven = 0.012f) { _, _ -> -9 * u }
-        } else {
-            fringe()
-            ground()
-            hem()
-        }
+        fringe()
+        ground()
+        hem()
         cross()
         for (seat in 0 until SEATS) if (seat in seats) yard(seat) else unsewn(seat)
         middle()
@@ -50,21 +46,12 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
         val top = pad
         val w = plan.width
         val h = plan.height
-        val pixels = f.lit(folds = !plan.endless, weave = Weave(f.w, f.h, max(2.4f, u * 0.056f), 5, u * 0.0125f, 0.045f)) { x, y ->
+        val pixels = f.lit(folds = true, weave = Weave(f.w, f.h, max(2.4f, u * 0.056f), 5, u * 0.0125f, 0.045f)) { x, y ->
             // The soft shadow of the whole cloth on the table, falling away from the lamp.
             val d = box(x - left - w / 2 - u * 0.16f, y - top - h / 2 - u * 0.24f, w / 2, h / 2, u * 0.4f)
             0.55f * (1 - ease((d + u * 0.15f) / (u * 0.62f)))
         }
-        if (plan.endless) fadeOut(pixels)
         return Picture(f.w, f.h, pixels)
-    }
-
-    /** Past the plan it thins away into the plain cloth that covers the rest of the screen. */
-    private fun fadeOut(pixels: IntArray) = rows(0, f.h) { y ->
-        for (x in 0 until f.w) {
-            val edge = min(min(x, f.w - 1 - x), min(y, f.h - 1 - y)) / (1.6f * u)
-            if (edge < 1f) pixels[y * f.w + x] = (pixels[y * f.w + x] and 0xffffff) or ((ease(edge) * 255).toInt() shl 24)
-        }
     }
 
     private fun Place.sew(size: Float, turn: Float = 0f, w: Float = 1f, chance: Long = 1) = Needle(f, x + pad, y + pad, size, turn, 1f, thread * w, Chance(chance))

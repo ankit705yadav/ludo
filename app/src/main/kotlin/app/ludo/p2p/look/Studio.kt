@@ -21,7 +21,7 @@ import kotlin.math.max
 fun Picture.toImage(): ImageBitmap =
     Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).also { it.prepareToDraw() }.asImageBitmap()
 
-/** A cloth ready to be laid on the table: [image] is [ClothPlan.pad] pixels larger than the plan all round. */
+/** A cloth ready to be laid on the table: [image] is [ClothPlan.PAD] squares larger than the plan all round. */
 class Sewn(val plan: ClothPlan, val image: ImageBitmap, val petals: List<List<Petal>>) {
     /** A petal ready to be laid down, with its corner measured from the middle of the cloth. */
     class Petal(val image: ImageBitmap, val dx: Int, val dy: Int)
@@ -35,7 +35,7 @@ class Kit(val cell: Float) {
     val faces = List(6) { face(it + 1, (cell * DIE * 1.15f).toInt()).toImage() }
 
     /** The cloth put away. */
-    val roll = roll((cell * 17.3f).toInt(), (cell * 3f).toInt(), cell).toImage()
+    val roll = roll((cell * (ClothPlan.ACROSS + 1.2f)).toInt(), (cell * 3f).toInt(), cell).toImage()
 
     /** One stitch in each player's thread, lying from left to right. */
     val stitches = List(SEATS) { seat -> spot(0.62f, 0.34f) { n -> n.line(-0.17f, 0f, 0.17f, 0f, Tint(Dye.base[seat]), 1.25f) } }
@@ -113,9 +113,6 @@ object Studio {
 
     /** The table, [scale] pixels to a dp. */
     suspend fun table(scale: Float): ImageBitmap = make(tiles, "table$scale") { table(256, 2.45f * scale).toImage() }
-
-    /** Undyed cloth to cover the whole screen, woven as closely as the one the board is sewn on. */
-    suspend fun linen(scale: Float): ImageBitmap = make(tiles, "linen$scale") { swatch(252, 1.4f * scale, Dye.KORA, 0.10f, 0.045f).toImage() }
 
     /** Plain cloth for labels and buttons. */
     suspend fun swatch(colour: Int, scale: Float): ImageBitmap =

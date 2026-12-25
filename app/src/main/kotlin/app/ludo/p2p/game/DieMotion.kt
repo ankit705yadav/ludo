@@ -143,7 +143,7 @@ class DieMotion {
             val come = 1 - (1 - (thrown / 0.40f).coerceAtMost(1f)).let { it * it * it }
             x = startX * (1 - come) + 0.10f * sin(thrown * 6.1f) * come
             y = startY * (1 - come) + 0.08f * sin(thrown * 7.3f) * come
-            z = max(0.22f, exp(-thrown * 1.7f)) * abs(sin(thrown * BOUNCE + 0.5f)) * 1.15f
+            z = max(0.22f, exp(-thrown * 1.7f)) * abs(sin(thrown * BOUNCE + LEAVE)) * 1.15f
         } else if (landing < 1f) {
             val before = landing
             landing = max(landing, landed)
@@ -161,10 +161,12 @@ class DieMotion {
         }
     }
 
-    private fun bounces() = ((thrown * BOUNCE + 0.5f) / PI.toFloat()).toInt()
+    private fun bounces() = ((thrown * BOUNCE + LEAVE) / PI.toFloat()).toInt()
 
     private companion object {
-        const val BOUNCE = 9.5f
+        /** Quick bounces, about as far apart as those that are heard, beginning in the air. */
+        const val BOUNCE = 15f
+        const val LEAVE = 1.4f
 
         /** People never leave a die quite square. */
         val REST = floatArrayOf(-0.10f, 0.13f, -0.16f, 0.09f, -0.07f, 0.15f, -0.12f)

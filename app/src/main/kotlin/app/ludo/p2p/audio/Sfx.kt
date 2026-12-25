@@ -3,13 +3,14 @@ package app.ludo.p2p.audio
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
+import app.ludo.p2p.R
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
 
 /**
- * Plays what [Synth] makes. Each sound is written once to the cache as a short
+ * Plays what [Synth] makes, and the die, which is a recording. Each made sound is written once to the cache as a short
  * WAV, so [SoundPool] can play several at once with low latency.
  */
 class Sfx(context: Context) {
@@ -35,7 +36,8 @@ class Sfx(context: Context) {
         thread(name = "sfx-synth", isDaemon = true) {
             try {
                 val now = HashSet<String>()
-                for (s in Sound.entries) for (kind in 0 until s.kinds) {
+                RECORDED.forEachIndexed { kind, id -> pool.load(context, id, 1).let { synchronized(loaded) { ids[Sound.ROLL.ordinal][kind] = it } } }
+                for (s in Sound.entries - Sound.ROLL) for (kind in 0 until s.kinds) {
                     val file = File(dir, "${s.name.lowercase()}-$kind-v$VERSION.wav")
                     now += file.name
                     if (!file.exists()) {
@@ -66,7 +68,10 @@ class Sfx(context: Context) {
 
     private companion object {
         /** Bump when a sound changes so the cached files are made again. */
-        const val VERSION = 3
+        const val VERSION = 4
+
+        /** A die thrown on a table, from Casino Audio by Kenney (kenney.nl), CC0. */
+        val RECORDED = intArrayOf(R.raw.die_roll_1, R.raw.die_roll_2)
     }
 }
 

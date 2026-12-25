@@ -89,13 +89,13 @@ fun TalkBar(controller: GameController, onChat: () -> Unit) {
                 }) { FacePatch(face, 48.dp) }
             }
             Tap("Close the faces", Modifier.weight(1f).fillMaxHeight(), onClick = { choosing = false }) {
-                Text("\u2715", style = Type.Button, color = Ink.Soot)
+                Text("\u2715", style = Type.Button, color = Ink.Quiet)
             }
         } else {
             Tap("Send a reaction", Modifier.alpha(if (can) 1f else 0.5f), can, onClick = { choosing = true }) {
                 FacePatch(Face.LAUGH, 48.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("React", style = Type.Button, color = Ink.Soot)
+                Text("React", style = Type.Button, color = Ink.Ivory)
                 Spacer(Modifier.width(6.dp))
             }
             val unread = watch(controller) { it.unread }
@@ -218,7 +218,7 @@ fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft
         }
     }
 
-    Column(modifier.padding(horizontal = 6.dp).patch(Dye.BLEACHED, Ink.Iron, corner = 10.dp, inset = 6.dp).padding(horizontal = 18.dp, vertical = 12.dp)) {
+    Column(modifier.padding(horizontal = 6.dp).patch(Dye.KORA, Ink.Ivory, corner = 10.dp, inset = 6.dp).padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(notice, style = Type.Small, color = Ink.Iron, fontWeight = if (mine) FontWeight.Bold else null, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(10.dp))

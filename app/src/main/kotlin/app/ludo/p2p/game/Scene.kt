@@ -18,7 +18,7 @@ class Hop(val seat: Int, val from: Int, val to: Int)
  * waited for, so nothing here can slow a game down, and when the stage jumps
  * it lets go of everything at once.
  */
-class Scene(private val stage: Stage, private val sound: (Sound, Float) -> Unit = { _, _ -> }) {
+class Scene(private val stage: Stage, private val sound: (Sound, Float) -> Unit = { _, _ -> }, private val landed: () -> Unit = {}) {
     /** Everybody has a die of their own, which lies by their corner and shows what they last rolled. */
     val dice = List(SEATS) { DieMotion() }
 
@@ -66,6 +66,7 @@ class Scene(private val stage: Stage, private val sound: (Sound, Float) -> Unit 
     private var wasLanding = 1f
     private var flight: Stage.Flight? = null
     private var tosses = 0
+    private var rolling = false
 
     val isMoving: Boolean get() = lightShift < 1f || dice.any { it.isMoving } || forward.indices.any { forward[it] != goal(it) } || pulling || settled < 1f || hem < 1f || petal.any { it < 1f }
 
@@ -118,6 +119,7 @@ class Scene(private val stage: Stage, private val sound: (Sound, Float) -> Unit 
         val die = if (roller == NOBODY) null else dice[roller]
         if (stage.tumbling && !wasTumbling) {
             if (!stage.calm) die?.toss(++tosses, if (near) 1f else -1f)
+            rolling = false
             pulling = trail.isNotEmpty()
             pulled = 0f
         }
@@ -133,8 +135,12 @@ class Scene(private val stage: Stage, private val sound: (Sound, Float) -> Unit 
         wasTumbling = stage.tumbling
         wasLanding = stage.landing
         die?.step(seconds, stage.landing)
-        if (die != null && die.knock > 0f) sound(Sound.KNOCK, die.knock)
-        if (die != null && die.settled) sound(Sound.SETTLE, 1f)
+        // One recording holds the whole roll, from the first touch on.
+        if (die != null && die.knock > 0f && !rolling) {
+            rolling = true
+            sound(Sound.ROLL, 1f)
+        }
+        if (die != null && die.settled) landed()
 
         val f = stage.flight
         if (f !== flight) {

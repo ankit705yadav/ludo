@@ -111,7 +111,6 @@ class GameController(
         if (foreground) {
             sfx.play(sound, rate = rate)
             when (sound) {
-                Sound.SETTLE -> feel(Feel.LANDED)
                 Sound.SNAP -> feel(Feel.CAPTURED)
                 Sound.PETAL -> feel(Feel.HOME)
                 else -> {}
@@ -131,12 +130,7 @@ class GameController(
     var laid by mutableStateOf(resumed != null || shown != null)
 
     /** What moves around the pieces, for the eye alone. */
-    val scene = Scene(stage) { sound, volume ->
-        if (foreground) {
-            sfx.play(sound, volume)
-            if (sound == Sound.SETTLE) feel(Feel.LANDED)
-        }
-    }
+    val scene = Scene(stage, { sound, volume -> if (foreground) sfx.play(sound, volume) }, { if (foreground) feel(Feel.LANDED) })
 
     /** Changes every frame something on the board needs redrawing, and only then. */
     var tick by mutableLongStateOf(0L)

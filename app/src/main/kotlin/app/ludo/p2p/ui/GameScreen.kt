@@ -1,6 +1,5 @@
 package app.ludo.p2p.ui
 
-import android.app.Activity
 import android.graphics.Typeface
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -51,7 +50,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.core.content.res.ResourcesCompat
-import androidx.core.view.WindowCompat
 import app.ludo.p2p.R
 import app.ludo.p2p.data.Mode
 import app.ludo.p2p.game.Feel
@@ -101,19 +99,7 @@ fun GameScreen(
     var leaving by remember { mutableStateOf(false) }
     BackHandler(onBack = leave)
 
-    // Once the cloth is laid it covers everything, and what is written turns dark.
-    val cloth = begun && !ended && !outside && controller.laid && !leaving
-    Box(if (cloth) Modifier.fillMaxSize().linen() else Modifier.fillMaxSize().table())
-    DisposableEffect(view, cloth) {
-        val window = (view.context as? Activity)?.window
-        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
-        bars?.isAppearanceLightStatusBars = cloth
-        bars?.isAppearanceLightNavigationBars = cloth
-        onDispose {
-            bars?.isAppearanceLightStatusBars = false
-            bars?.isAppearanceLightNavigationBars = false
-        }
-    }
+    Box(Modifier.fillMaxSize().table())
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         when {
             refusal != null -> TurnedAway(refusal, onLeave)
@@ -202,15 +188,15 @@ internal fun Details(controller: GameController, onRemove: (Int) -> Unit) {
                 else -> p.link ?: "connected"
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${p.name}: $how", style = Type.Small, color = Ink.Soot, modifier = Modifier.weight(1f))
-                if (controller.host?.canRemove(p.seat) == true) LinkButton("Remove", onClick = { onRemove(p.seat) }, ink = Ink.Soot)
+                Text("${p.name}: $how", style = Type.Small, color = Ink.Quiet, modifier = Modifier.weight(1f))
+                if (controller.host?.canRemove(p.seat) == true) LinkButton("Remove", onClick = { onRemove(p.seat) })
             }
         }
         Text(
             "Event ${state.seq}, check ${java.lang.Long.toHexString(state.hash()).takeLast(8)}. " +
                 "Repaired: ${session.repairs}. Refused: ${session.refused}. Dice checks failed: ${session.diceFailures}.",
             style = Type.Small,
-            color = Ink.Soot,
+            color = Ink.Quiet,
         )
     }
 }

@@ -79,24 +79,25 @@ class SceneTest {
 
     @Test
     fun aRollIsHeardWhenItIsSeen() {
-        val heard = ArrayList<Pair<Sound, Float>>()
-        val stage = Stage { sound, _ -> heard += sound to 1f }
-        val scene = Scene(stage) { sound, volume -> heard += sound to volume }
+        val heard = ArrayList<Pair<Sound, Int>>()
+        var ms = 0
+        var landed = 0
+        val stage = Stage { sound, _ -> heard += sound to ms }
+        val scene = Scene(stage, { sound, _ -> heard += sound to ms }, { landed++ })
         val s = Rules.newMatch(1L, Rules.seatsFor(4))
         stage.jumpTo(s)
         scene.follow(0, 0, true)
         stage.play(listOf(Effect.RollBegan(0), Effect.Rolled(0, 4), Effect.Moved(0, 0, 3, 7)), s)
         while (!stage.isIdle || scene.isMoving) {
-            stage.onFrame(16_000_000)
-            scene.follow(16_000_000, 0, true)
+            ms += 8
+            stage.onFrame(8_000_000)
+            scene.follow(8_000_000, 0, true)
         }
-        assertEquals("shaken first", Sound.SHAKE, heard.first().first)
-        val knocks = heard.filter { it.first == Sound.KNOCK }
-        assertTrue("${knocks.size} knocks", knocks.isNotEmpty())
-        assertEquals("each softer than the last", knocks.sortedByDescending { it.second }, knocks)
-        assertEquals("it settles once", 1, heard.count { it.first == Sound.SETTLE })
+        val roll = heard.single { it.first == Sound.ROLL }
+        assertTrue("heard ${roll.second} ms after it is thrown", roll.second in 60..180)
+        assertEquals("felt once, as it comes to rest", 1, landed)
         assertEquals("and the ear can count the move", 4, heard.count { it.first == Sound.HOP })
-        assertTrue(heard.indexOfFirst { it.first == Sound.SETTLE } < heard.indexOfFirst { it.first == Sound.HOP })
+        assertEquals(roll, heard.first())
     }
 
     @Test

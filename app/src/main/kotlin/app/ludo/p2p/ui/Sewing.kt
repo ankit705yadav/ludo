@@ -50,17 +50,6 @@ fun Modifier.table(): Modifier {
     }
 }
 
-/** The game's own cloth, from one edge of the screen to the other. */
-@Composable
-fun Modifier.linen(): Modifier {
-    val scale = LocalDensity.current.density
-    val tile by produceState<ImageBitmap?>(null, scale) { value = Studio.linen(scale) }
-    return this.once().drawBehind {
-        drawRect(Ink.Kora)
-        tile?.let { drawRect(tiled(it)) }
-    }
-}
-
 /** Running stitch along any line. */
 fun DrawScope.sewnLine(line: Path, colour: Color, thread: Float) {
     val dash = PathEffect.dashPathEffect(floatArrayOf(thread * 2.6f, thread * 2.2f))

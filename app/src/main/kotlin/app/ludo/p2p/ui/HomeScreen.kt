@@ -151,6 +151,6 @@ private fun PutAway(w: Dp, h: Dp) {
 private fun Dyed(players: Int, w: Dp, h: Dp) {
     val density = LocalDensity.current
     val rest = Board.GRID + 2 * (ClothPlan.END + ClothPlan.FRINGE + 0.5f)
-    val cell = density.run { minOf((w - 24.dp).toPx() / ClothPlan(1f, 1f, 0).across, (h - 12.dp).toPx() / rest) }.toInt().toFloat()
+    val cell = density.run { minOf((w - 24.dp).toPx() / ClothPlan.ACROSS, (h - 12.dp).toPx() / rest) }.toInt().toFloat()
     StillCloth(ClothPlan(cell, 0.5f, 0), Rules.seatsFor(players).toSet())
 }

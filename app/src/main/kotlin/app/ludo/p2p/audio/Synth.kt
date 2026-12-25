@@ -13,14 +13,8 @@ import kotlin.math.sqrt
 
 /** Everything that can be heard. Where there are several of one, no two in a row are alike, as in life. */
 enum class Sound(val kinds: Int = 1) {
-    /** The die leaving the hand, turning over and over. */
-    SHAKE(2),
-
-    /** The die striking the cloth on its way across. */
-    KNOCK(4),
-
-    /** The die coming to rest. */
-    SETTLE(2),
+    /** The die thrown on a table: the one sound that is a recording. See [Sfx]. */
+    ROLL(2),
 
     /** A piece put down on the next square. */
     HOP(3),
@@ -64,13 +58,7 @@ object Synth {
     fun make(sound: Sound, kind: Int): FloatArray {
         val c = Chance(sound.ordinal * 31L + kind + 5)
         val loud = when (sound) {
-            Sound.SHAKE -> tape(0.62) { tumble(c) } to 0.40f
-            Sound.KNOCK -> tape(0.40) { mellow(0.0, 1.0, listOf(D4, B3, A3, E4)[kind]) } to 0.44f
-            Sound.SETTLE -> tape(0.60) {
-                // Two falling notes, the second hardly more than a breath.
-                mellow(0.0, 0.85, if (kind == 0) FS4 else E4)
-                mellow(0.105, 0.60, D4)
-            } to 0.46f
+            Sound.ROLL -> error("this one is recorded")
             Sound.HOP -> tape(0.24) { wood(0.0, 1.0, c, 1f + 0.02f * c.either()) } to 0.50f
             Sound.OUT -> tape(1.0) {
                 wood(0.0, 0.9, c, 0.94f)
@@ -125,9 +113,6 @@ object Synth {
     // D, E, F sharp, A and B: five notes that cannot clash.
     private const val D3 = 146.83
     private const val A3 = 220.0
-    private const val B3 = 246.94
-    private const val E4 = 329.63
-    private const val FS4 = 369.99
     private const val D4 = 293.66
     private const val A4 = 440.0
     private const val D5 = 587.33
@@ -195,17 +180,7 @@ object Synth {
 
     private fun tape(seconds: Double, play: Tape.() -> Unit) = Tape(seconds).apply(play)
 
-    /**
-     * The die on thick cloth: a round, warm note with no edge to it, like a
-     * wooden bar struck with a soft mallet. The blow is slow, so nothing bright
-     * is ever woken, and what is left dies away in its own time.
-     */
-    private fun Tape.mellow(at: Double, hard: Double, pitch: Double) {
-        struck(at, hard, doubleArrayOf(pitch, pitch * 2.0, pitch * 3.93), doubleArrayOf(0.085, 0.050, 0.022), doubleArrayOf(1.0, 0.34, 0.16), 0.0016)
-        struck(at, hard, doubleArrayOf(pitch * 0.5), doubleArrayOf(0.050), doubleArrayOf(0.30), 0.0030)
-    }
-
-    /** Lacquered wood set down: rounder and lower than bone. */
+    /** Lacquered wood set down: round, dry and low. */
     private fun Tape.wood(at: Double, hard: Double, c: Chance, size: Float) {
         val k = size.toDouble()
         struck(
@@ -214,16 +189,6 @@ object Synth {
         )
         struck(at, hard, doubleArrayOf(196.0, 330.0), doubleArrayOf(0.040, 0.028), doubleArrayOf(0.34, 0.30), 0.0013)
         rush(at, 0.022, hard * 0.05, 1500.0, 700.0, 1.2, c) { exp(-it * 6) }
-    }
-
-    /** The die turning over and over: soft notes running into each other, slowing and sinking as they go. */
-    private fun Tape.tumble(c: Chance) {
-        val notes = doubleArrayOf(A4, FS4, A4, E4, FS4, D4, E4, B3)
-        var t = 0.0
-        for ((i, note) in notes.withIndex()) {
-            mellow(t, (0.62 - 0.045 * i) * (0.9 + 0.1 * c.either()), note * (1 + 0.004 * c.either()))
-            t += 0.040 + 0.0065 * i
-        }
     }
 
     /** A string struck with a light hammer. Three strings to a note, never quite in tune with each other. */

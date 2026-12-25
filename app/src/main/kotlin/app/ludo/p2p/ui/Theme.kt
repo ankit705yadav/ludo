@@ -27,8 +27,6 @@ object Ink {
     val Cotton = paint(Vat.BLEACHED)
     val Kora = paint(Vat.KORA)
     val Iron = paint(Vat.IRON)
-    val Soot = paint(Vat.SOOT)
-    val Rust = paint(Vat.RUST)
     val Ivory = paint(Vat.IVORY)
     val Quiet = paint(Vat.QUIET)
     val Alert = paint(Vat.ALERT)

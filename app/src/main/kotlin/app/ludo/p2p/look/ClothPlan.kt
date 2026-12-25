@@ -14,22 +14,13 @@ class Place(val x: Float, val y: Float)
  *
  * [cell] is one board square in pixels. [strip] is the height of the
  * embroidery in squares, which is what gives way on a short screen. [view] is
- * the seat at the bottom left. In play the cloth is [endless]: it covers the
- * whole screen and has no edge to be seen.
+ * the seat at the bottom left.
  */
-data class ClothPlan(val cell: Float, val strip: Float, val view: Int, val endless: Boolean = false) {
-    /** From the edge of the plan to the board, at the sides, in squares. */
-    private val side = if (endless) 0.28f else 0.55f
-
-    /** Squares from one side to the other. */
-    val across = Board.GRID + 2 * side
-
-    /** How far the picture of the cloth goes on past the plan: for its fringe and shadow, or, when it is [endless], to fade into plain cloth. */
-    val pad = (if (endless) 2.4f else 0.95f) * cell
-    val width = across * cell
+data class ClothPlan(val cell: Float, val strip: Float, val view: Int) {
+    val width = ACROSS * cell
     val height = (Board.GRID + 2 * (END + strip)) * cell
 
-    private val boardLeft = side * cell
+    private val boardLeft = SIDE * cell
     val boardTop = (END + strip) * cell
     val boardBottom = boardTop + Board.GRID * cell
 
@@ -93,11 +84,14 @@ data class ClothPlan(val cell: Float, val strip: Float, val view: Int, val endle
     fun quarter(seat: Int): Int = (seat - view + 6) % 4
 
     companion object {
+        /** From the edge of the cloth to the board, at the sides. */
+        const val SIDE = 0.55f
         const val HEM = 0.45f
 
         /** Names and the die. */
         const val ROW = 2.75f
         const val END = HEM + ROW
+        const val ACROSS = Board.GRID + 2 * SIDE
 
         /** How far the fringe hangs over each end. */
         const val FRINGE = 0.70f
@@ -105,6 +99,8 @@ data class ClothPlan(val cell: Float, val strip: Float, val view: Int, val endle
         /** From the middle to a die that shares its edge. */
         const val BESIDE = 1.44f
 
+        /** Room round the cloth for the fringe and its shadow. */
+        const val PAD = 0.95f
         const val NEST = 1.38f
         const val YARD_HALF = 2.74f
         const val NEST_RADIUS = 0.68f

@@ -83,7 +83,6 @@ class Stage(private val sound: (Sound, Float) -> Unit) {
         tumbling = true
         dieSeat = seat
         note = null
-        sound(Sound.SHAKE, 1f)
     }
 
     fun stopTumbling() {
@@ -99,7 +98,7 @@ class Stage(private val sound: (Sound, Float) -> Unit) {
                 dieSeat = e.seat
                 landing = 0f
                 // Otherwise it is heard when it is seen to touch the cloth: see Scene.
-                if (calm) sound(Sound.SETTLE, 1f)
+                if (calm) sound(Sound.ROLL, 1f)
             }, { landing = 1f })
             is Effect.RollVoid, is Effect.NoMove -> {
                 add(READ_NANOS, {

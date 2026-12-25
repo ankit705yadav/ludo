@@ -190,8 +190,8 @@ waited for, so no effect can slow a game down.
 
 Before Ludo there was chaupar, played on an embroidered cloth and rolled up
 afterwards. The app is one such cloth on a dark table, and everything on it is
-made by the code in `app/.../look/`. The only files shipped are the lettering and
-the launcher icon, which the same code sews when you run `scripts/icon.sh`.
+made by the code in `app/.../look/`. The only files shipped are the lettering, a
+recording of a die, and the launcher icon, which the same code sews when you run `scripts/icon.sh`.
 
 - `Fabric.kt` gives every pixel a colour and a height, and then lights it with
   one lamp, up and to the left. It is plain Kotlin, so it looks the same on
@@ -202,7 +202,8 @@ the launcher icon, which the same code sews when you run `scripts/icon.sh`.
 - `Studio.kt` turns these into pictures away from the main thread, once, and
   keeps them. While one is being made the cloth lies rolled up on the table.
 - `audio/Synth.kt` does the same for sound: each one is worked out from what is
-  struck, wood or thread or string, and every note is from one scale.
+  struck, wood or thread or string, and every note is from one scale. Only the
+  die is a recording.
 - `Dyes.kt` is the only list of colours. A test holds the four players' dyes
   apart for people who see colour differently.
 
@@ -283,3 +284,6 @@ Free for anyone to use, change and share, for anything, under the
 The lettering is not part of that. Khand belongs to the Indian Type Foundry and
 comes under the SIL Open Font License, in
 [Khand-OFL.txt](app/src/main/assets/Khand-OFL.txt).
+
+The sound of the die is from Casino Audio by [Kenney](https://kenney.nl), who
+put it in the public domain (CC0).

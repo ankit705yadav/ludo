@@ -36,7 +36,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -96,11 +95,12 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
         }
         val across = if (beside) maxWidth - max(maxWidth * 0.34f, 300.dp) else maxWidth
         val plan = remember(across, maxHeight, around, density, controller.viewSeat) {
-            density.run { fit(across.toPx(), (maxHeight - around).toPx(), density.density, controller.viewSeat) }
+            density.run { fit((across - 10.dp).toPx(), (maxHeight - around).toPx(), density.density, controller.viewSeat) }
         }
         val cloth = @Composable {
+            // The fringe hangs outside the cloth, and the lamp falls on all of it.
             Box(
-                Modifier.zIndex(-1f).size(density.run { plan.width.toDp() }, density.run { plan.height.toDp() }),
+                Modifier.zIndex(-1f).size(density.run { plan.width.toDp() }, density.run { (plan.height + 2 * ClothPlan.FRINGE * plan.cell).toDp() }),
                 contentAlignment = Alignment.Center,
             ) {
                 ClothView(controller, plan, closing = leaving, onClosed = onLeft)
@@ -112,9 +112,9 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
             // With the keyboard up there is only room to say whose turn it is.
             val typing = WindowInsets.ime.getBottom(density) > 0
             val room = if (beside) DpSize(across, maxHeight - around) else DpSize(maxWidth - 8.dp, maxHeight * 0.50f)
-            val far = density.run { min(room.width.toPx() / plan.width, room.height.toPx() / (plan.height + 1.2f * plan.cell)).coerceAtMost(1f) }
+            val far = density.run { min(room.width.toPx() / plan.width, room.height.toPx() / (plan.height + 2 * ClothPlan.PAD * plan.cell)).coerceAtMost(1f) }
             val small = @Composable {
-                Box(Modifier.zIndex(-1f).size(density.run { (plan.width * far).toDp() }, density.run { ((plan.height + 1.2f * plan.cell) * far).toDp() }), contentAlignment = Alignment.Center) {
+                Box(Modifier.zIndex(-1f).size(density.run { (plan.width * far).toDp() }, density.run { ((plan.height + 2 * ClothPlan.PAD * plan.cell) * far).toDp() }), contentAlignment = Alignment.Center) {
                     Box(Modifier.requiredSize(density.run { plan.width.toDp() }, density.run { plan.height.toDp() }).scale(far), contentAlignment = Alignment.Center) {
                         ClothView(controller, plan)
                         Over(controller, plan)
@@ -135,21 +135,17 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
             }
             return@BoxWithConstraints
         }
-        // On the dark table until the cloth is down, and on the cloth after that.
-        val flat = controller.laid && !leaving
-        val ink = if (flat) Ink.Soot else Ink.Ivory
         val top = @Composable {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = header), verticalAlignment = Alignment.CenterVertically) {
-                LinkButton("Leave", onLeave, ink = ink)
+                LinkButton("Leave", onLeave)
                 Spacer(Modifier.weight(1f))
-                if (game > 1) Text("Game $game", style = Type.Small, color = ink)
+                if (game > 1) Text("Game $game", style = Type.Small, color = Ink.Quiet)
                 if (!local) {
                     Spacer(Modifier.width(14.dp))
                     Text(
                         text = connectionWord(up, status),
                         style = Type.Small,
-                        color = if (up) ink else if (flat) Ink.Rust else Ink.Alert,
-                        fontWeight = if (up) null else FontWeight.Bold,
+                        color = if (up) Ink.Quiet else Ink.Alert,
                         modifier = Modifier.clickable { details = !details }.padding(vertical = 14.dp, horizontal = 4.dp),
                     )
                 }
@@ -168,7 +164,7 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
             } else {
                 Sentence(sentenceNow, sentence, alert)
             }
-            if (blocking != null) LinkButton("Remove ${session.nameOf(blocking)} from the game", onClick = { removing = blocking }, ink = Ink.Soot)
+            if (blocking != null) LinkButton("Remove ${session.nameOf(blocking)} from the game", onClick = { removing = blocking })
         }
         val talk = @Composable { if (!local) TalkBar(controller, onChat = { chatting = true }) }
 
@@ -218,10 +214,10 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
 
 /** The largest cloth for a space of [w] by [h] pixels. The embroidery is what gives way when it is short. */
 internal fun fit(w: Float, h: Float, scale: Float, view: Int): ClothPlan {
-    val rest = Board.GRID + 2 * ClothPlan.END
-    val cell = minOf(w / ClothPlan(1f, 1f, 0, endless = true).across, h / (rest + 2 * LEAST), 44 * scale)
+    val rest = Board.GRID + 2 * (ClothPlan.END + ClothPlan.FRINGE)
+    val cell = minOf(w / ClothPlan.ACROSS, h / (rest + 2 * LEAST), 44 * scale)
     val whole = (floor(cell * 2) / 2).coerceAtLeast(8f)
-    return ClothPlan(whole, min(MOST, (h / whole - rest) / 2).coerceAtLeast(0.3f), view, endless = true)
+    return ClothPlan(whole, min(MOST, (h / whole - rest) / 2).coerceAtLeast(0.3f), view)
 }
 
 /** Heights of the embroidery, in squares. */
@@ -276,13 +272,13 @@ private fun Result(controller: GameController, height: Dp) {
         if (me == null && winner >= 0) Mark(winner, size = 44.dp)
         val said = watch(controller, ::outcome)
         Text(
-            if (me == null) "wins" else said, style = Type.Heading, color = Ink.Soot, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            if (me == null) "wins" else said, style = Type.Heading, color = Ink.Ivory, maxLines = 2, overflow = TextOverflow.Ellipsis,
             // Whoever cannot see the piece beside it is told whose it is.
             modifier = Modifier.weight(1f).semantics { contentDescription = said },
         )
         when {
-            company < 2 -> Text("Nobody is left to play again with.", style = Type.Small, color = Ink.Soot, modifier = Modifier.weight(1f))
-            asked -> Text("Waiting for the others to agree.", style = Type.Small, color = Ink.Soot, modifier = Modifier.weight(1f))
+            company < 2 -> Text("Nobody is left to play again with.", style = Type.Small, color = Ink.Quiet, modifier = Modifier.weight(1f))
+            asked -> Text("Waiting for the others to agree.", style = Type.Small, color = Ink.Ivory, modifier = Modifier.weight(1f))
             else -> MainButton("Play again", session::askAgain, Modifier.weight(1f), enabled = can)
         }
     }
@@ -297,8 +293,7 @@ private fun Sentence(text: String, height: Dp, alert: Boolean = false, modifier:
     Text(
         text = text,
         style = Type.Body,
-        color = if (alert) Ink.Rust else Ink.Soot,
-        fontWeight = if (alert) FontWeight.Bold else null,
+        color = if (alert) Ink.Alert else Ink.Ivory,
         textAlign = TextAlign.Center,
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
