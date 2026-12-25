@@ -256,3 +256,12 @@ adb logcat -s LUDO_TEST
 - Invite links (`ludo://join/...`) open the app where the chat app makes them
   tappable. Many do not, which is why copy and paste is the main route.
 - No computer opponents and no matchmaking with strangers.
+
+## Licence
+
+Free for anyone to use, change and share, for anything, under the
+[MIT licence](LICENSE). Keep the copyright notice with it.
+
+The lettering is not part of that. Khand belongs to the Indian Type Foundry and
+comes under the SIL Open Font License, in
+[Khand-OFL.txt](app/src/main/assets/Khand-OFL.txt).
