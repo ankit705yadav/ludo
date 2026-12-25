@@ -34,6 +34,9 @@ class Kit(val cell: Float) {
     val shadow = shadow((cell * 1.4f).toInt()).toImage()
     val faces = List(6) { face(it + 1, (cell * DIE * 1.15f).toInt()).toImage() }
 
+    /** The cloth put away. */
+    val roll = roll((cell * (ClothPlan.ACROSS + 1.2f)).toInt(), (cell * 3f).toInt(), cell).toImage()
+
     /** One stitch in each player's thread, lying from left to right. */
     val stitches = List(SEATS) { seat -> spot(0.62f, 0.34f) { n -> n.line(-0.17f, 0f, 0.17f, 0f, Tint(Dye.base[seat]), 1.25f) } }
 
@@ -83,10 +86,11 @@ class Kit(val cell: Float) {
  * while they are likely to be wanted again.
  */
 object Studio {
-    private val cloths = LruCache<String, Sewn>(2)
-    private val kits = LruCache<Float, Kit>(2)
+    private val cloths = LruCache<String, Sewn>(5)
+    private val kits = LruCache<Float, Kit>(3)
     private val words = LruCache<String, ImageBitmap>(48)
     private val tiles = LruCache<String, ImageBitmap>(8)
+    private val big = LruCache<String, ImageBitmap>(2)
     private val bench = Mutex()
 
     private suspend fun <K : Any, V : Any> make(cache: LruCache<K, V>, key: K, how: () -> V): V =
@@ -116,6 +120,13 @@ object Studio {
 
     /** [text] in satin stitch, at most [room] pixels wide: letters shrink to fit before anything is cut off. */
     suspend fun words(text: String, face: Typeface, px: Float, room: Float, colour: Int): ImageBitmap = make(words, "$text $px $room $colour") {
+        val drawn = drawn(text, face, px, room)
+        lettering(drawn.mask, drawn.w, drawn.h, WORD_PAD, colour, max(1.9f, drawn.size * 0.050f)).toImage()
+    }
+
+    private class Drawn(val mask: FloatArray, val w: Int, val h: Int, val size: Float)
+
+    private fun drawn(text: String, face: Typeface, px: Float, room: Float): Drawn {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = face
             textSize = px
@@ -138,9 +149,16 @@ object Studio {
         android.graphics.Canvas(drawn).drawText(text, 2f, 1f - top, paint)
         val pixels = IntArray(w * h).also { drawn.getPixels(it, 0, w, 0, 0, w, h) }
         drawn.recycle()
-        val thread = max(1.9f, paint.textSize * 0.050f)
-        lettering(FloatArray(w * h) { (pixels[it] ushr 24) / 255f }, w, h, WORD_PAD, colour, thread).toImage()
+        return Drawn(FloatArray(w * h) { (pixels[it] ushr 24) / 255f }, w, h, paint.textSize)
     }
+
+    /** The folded cloth, [w] by [h], stamped with [title]. */
+    suspend fun folded(title: String, face: Typeface, w: Int, h: Int, cell: Float): ImageBitmap = make(big, "folded $title $w $h") {
+        val drawn = drawn(title, face, h * 0.46f, w * 0.62f)
+        folded(w, h, cell, drawn.mask, drawn.w, drawn.h).toImage()
+    }
+
+    suspend fun runner(w: Int, h: Int, cell: Float): ImageBitmap = make(big, "runner $w $h") { runner(w, h, cell, 11L).toImage() }
 
     const val WORD_PAD = 6
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -50,6 +49,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.ludo.p2p.game.Bubble
 import app.ludo.p2p.game.GameController
+import app.ludo.p2p.game.watch
+import app.ludo.p2p.look.Dye
 import app.ludo.p2p.look.Studio
 import ludo.core.net.Chat
 import ludo.core.net.ChatLine
@@ -70,10 +72,9 @@ private val Pill = RoundedCornerShape(12.dp)
  */
 @Composable
 fun TalkBar(controller: GameController, onChat: () -> Unit) {
-    controller.revision
     var choosing by rememberSaveable { mutableStateOf(false) }
     val session = controller.session
-    val can = session.canTalk()
+    val can = watch(controller) { it.session.canTalk() }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(52.dp),
         horizontalArrangement = Arrangement.spacedBy(if (choosing) 2.dp else 10.dp),
@@ -97,8 +98,8 @@ fun TalkBar(controller: GameController, onChat: () -> Unit) {
                 Text("React", style = Type.Button, color = Ink.Ivory)
                 Spacer(Modifier.width(6.dp))
             }
-            val unread = controller.unread
-            val last = session.chat.lastOrNull()
+            val unread = watch(controller) { it.unread }
+            val last = watch(controller) { it.session.chat.lastOrNull() }
             Tap(
                 if (unread > 0) "Chat, $unread new" else "Chat",
                 Modifier.weight(1f).fillMaxHeight().patch().padding(horizontal = 16.dp),
@@ -158,20 +159,6 @@ fun FacePatch(face: Face, size: Dp, modifier: Modifier = Modifier) {
     Box(modifier.size(size)) { image?.let { Image(it, null, Modifier.size(size)) } }
 }
 
-@Composable
-private fun Key(says: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Row(
-        modifier
-            .height(48.dp)
-            .clip(Pill)
-            .background(if (enabled) Ink.TableLift else Ink.TableDeep)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .clearAndSetSemantics { contentDescription = says },
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) { content() }
-}
-
 /** What a player just said or pulled, over their own corner of the board for a moment. Touches go through it. */
 @Composable
 fun BubbleView(bubble: Bubble, name: String, seat: Int, modifier: Modifier = Modifier) {
@@ -207,18 +194,19 @@ fun BubbleView(bubble: Bubble, name: String, seat: Int, modifier: Modifier = Mod
 }
 
 /**
- * The chat, in place of the board while it is open. The match goes on behind
- * it, so one line at the top keeps saying what it is waiting for.
+ * The chat, on a cloth of its own drawn up from the near edge of the table. The
+ * match goes on above it, and one line keeps saying what it is waiting for.
  */
 @Composable
-fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft: (String) -> Unit, onClose: () -> Unit) {
-    controller.revision
+fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft: (String) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     DisposableEffect(controller) {
         controller.chatOpen(true)
         onDispose { controller.chatOpen(false) }
     }
     val session = controller.session
-    val lines = session.chat
+    val lines = watch(controller) { it.session.chat.toList() }
+    val talk = watch(controller) { it.session.canTalk() }
+    val mine = watch(controller) { it.session.isMyTurn() }
     val list = rememberLazyListState()
     var tooFast by remember { mutableStateOf(false) }
     // The list hangs from the bottom, so its first item is the newest.
@@ -230,25 +218,17 @@ fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        LinkButton("Back to the board", onClose)
-        if (notice.isNotEmpty()) {
-            Text(
-                notice,
-                style = Type.Body,
-                color = if (session.isMyTurn()) Ink.Ivory else Ink.Quiet,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(Pill)
-                    .background(if (session.isMyTurn()) Dyes[controller.viewSeat].deep else Ink.TableDeep)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-            )
+    Column(modifier.padding(horizontal = 6.dp).patch(Dye.KORA, Ink.Ivory, corner = 10.dp, inset = 6.dp).padding(horizontal = 18.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(notice, style = Type.Small, color = Ink.Iron, fontWeight = if (mine) FontWeight.Bold else null, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(10.dp))
+            LinkButton("Close", onClose, ink = Ink.Iron)
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             state = list,
             reverseLayout = true,
-            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
+            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
         ) {
             item { Spacer(Modifier.height(2.dp)) }
             items(lines.asReversed(), key = { "${it.seat} ${it.ref}" }) { Said(controller, it) }
@@ -257,33 +237,31 @@ fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft
                     Text(
                         "Only the players at this table can read what you write, and it is gone when the game is closed.",
                         style = Type.Body,
-                        color = Ink.Quiet,
+                        color = Ink.Iron,
                     )
                 }
             }
         }
-        val trouble = if (!session.canTalk()) "Not connected. You can write again when you are back at the table."
+        val trouble = if (!talk) "Not connected. You can write again when you are back at the table."
         else if (tooFast) "That was a lot at once. Wait a few seconds and send it again." else null
-        if (trouble != null) Text(trouble, style = Type.Small, color = Ink.Alert, modifier = Modifier.padding(top = 8.dp))
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (trouble != null) Text(trouble, style = Type.Small, fontWeight = FontWeight.Bold, color = Ink.Iron, modifier = Modifier.padding(top = 6.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = draft,
                 onValueChange = {
                     onDraft(it.take(Chat.MAX))
                     tooFast = false
                 },
-                placeholder = { Text("Message", style = Type.Body, color = Ink.Quiet) },
+                placeholder = { Text("Message", style = Type.Body, color = Ink.Iron.copy(alpha = 0.8f)) },
                 singleLine = true,
                 shape = Pill,
+                colors = onCloth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send() }),
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(10.dp))
-            val ready = session.canTalk() && Chat.clean(draft) != null
-            Key("Send", Modifier.width(76.dp), ready, onClick = send) {
-                Text("Send", style = Type.Button, color = if (ready) Ink.Ivory else Ink.Quiet)
-            }
+            OtherButton("Send", onClick = send, modifier = Modifier.width(92.dp), enabled = talk && Chat.clean(draft) != null)
         }
     }
 }
@@ -292,17 +270,13 @@ fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft
 private fun Said(controller: GameController, line: ChatLine) {
     val session = controller.session
     val name = if (line.seat == session.mySeat) "You" else session.nameOf(line.seat)
+    val going = watch(controller) { it.session.isSending(line) }
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
         Mark(line.seat)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                if (session.isSending(line)) "$name, sending" else name,
-                style = Type.Small,
-                color = Dyes[line.seat].light,
-                maxLines = 1,
-            )
-            Text(line.text, style = Type.Body, color = Ink.Ivory)
+            Text(if (going) "$name, sending" else name, style = Type.Status, color = Dyes[line.seat].deep, maxLines = 1)
+            Text(line.text, style = Type.Body, color = Ink.Iron)
         }
     }
 }

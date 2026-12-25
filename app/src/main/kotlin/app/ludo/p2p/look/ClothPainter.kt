@@ -59,32 +59,8 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
     /** The warp threads left over at each end, knotted in bunches. */
     private fun fringe() {
         val chance = Chance(23)
-        val bunches = (plan.width / (u * 0.36f)).toInt()
-        val each = plan.width / bunches
-        for (end in 0..1) {
-            val y0 = if (end == 0) pad + u * 0.1f else pad + plan.height - u * 0.1f
-            val dir = if (end == 0) -1f else 1f
-            for (i in 0 until bunches) {
-                val x = pad + (i + 0.5f) * each + chance.either() * u * 0.03f
-                val sway = chance.either() * u * 0.10f
-                for (k in 0 until 6) {
-                    val spread = (k - 2.5f) / 2.5f
-                    val long = ClothPlan.FRINGE * u * (0.80f + 0.20f * chance.next())
-                    val tone = 0.86f + 0.14f * chance.next()
-                    var px = x + spread * u * 0.05f
-                    var py = y0
-                    for (s in 1..4) {
-                        val t = s / 4f
-                        val nx = x + spread * u * (0.05f + 0.07f * t * t) + sway * t * t
-                        val ny = y0 + dir * long * t
-                        f.stitch(px, py, nx, ny, max(1.6f, u * 0.045f), Tint(Dye.KORA).mix(ivory, 0.25f), shine = 0.05f, tone = tone)
-                        px = nx
-                        py = ny
-                    }
-                }
-                f.knot(x + sway * 0.05f, y0 + dir * u * 0.28f, u * 0.095f, Tint(Dye.KORA).mix(ivory, 0.15f))
-            }
-        }
+        fringe(f, pad, pad + plan.width, pad + u * 0.1f, -1f, chance)
+        fringe(f, pad, pad + plan.width, pad + plan.height - u * 0.1f, 1f, chance)
     }
 
     private fun ground() {

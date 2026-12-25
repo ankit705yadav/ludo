@@ -106,6 +106,9 @@ class Fabric(val w: Int, val h: Int, val cell: Float, private val seed: Int) {
     /** How much it shines. Cotton does not; silk thread does a little. */
     private val sheen = FloatArray(w * h)
 
+    /** Thread laid over other thread sinks into it instead of piling up. No cloth on the table is higher than this. */
+    var sunk = cell * 0.27f
+
     // ------------------------------------------------------------- the cloth
 
     /**
@@ -163,7 +166,7 @@ class Fabric(val w: Int, val h: Int, val cell: Float, private val seed: Int) {
         if (x0 > x1 || y0 > y1) return
         val mx = ((ax + bx) / 2).toInt().coerceIn(0, w - 1)
         val my = ((ay + by) / 2).toInt().coerceIn(0, h - 1)
-        val base = z[my * w + mx].coerceAtMost(cell * SUNK)
+        val base = z[my * w + mx].let { if (it > cell) it else it.coerceAtMost(sunk) }
         val strands = 6.2832f / max(2.2f, width * 0.62f)
         for (y in y0..y1) for (x in x0..x1) {
             val px = x + 0.5f - ax
@@ -213,7 +216,7 @@ class Fabric(val w: Int, val h: Int, val cell: Float, private val seed: Int) {
             a[i] = max(a[i], cover)
             bare[i] *= 1 - cover
             sheen[i] += (0.3f - sheen[i]) * cover
-            z[i] += (min(z[i], cell * SUNK) + radius * (0.3f + 0.9f * sqrt(1 - e * e)) + 0.06f * radius * wound - z[i]) * cover
+            z[i] += (min(z[i], sunk) + radius * (0.3f + 0.9f * sqrt(1 - e * e)) + 0.06f * radius * wound - z[i]) * cover
         }
     }
 
@@ -249,7 +252,7 @@ class Fabric(val w: Int, val h: Int, val cell: Float, private val seed: Int) {
                 bare[i] *= 1 - cover
                 sheen[i] += (0.45f - sheen[i]) * cover
                 val d = ((dome[my * mw + mx] - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                z[i] += (min(z[i], cell * SUNK) + raise * (0.40f + 0.75f * sqrt(d)) + thread * 0.42f * round - z[i]) * cover
+                z[i] += (min(z[i], sunk) + raise * (0.40f + 0.75f * sqrt(d)) + thread * 0.42f * round - z[i]) * cover
             }
         }
     }
@@ -264,6 +267,24 @@ class Fabric(val w: Int, val h: Int, val cell: Float, private val seed: Int) {
         val q = at(xi, yi + 1) * (1 - fx) + at(xi + 1, yi + 1) * fx
         return p + (q - p) * fy
     }
+
+    /** Print on the cloth. Ink sinks in, takes unevenly, and leaves the weave to show through. */
+    fun ink(mask: FloatArray, mw: Int, mh: Int, left: Int, top: Int, colour: Tint) = rows(0, mh) { my ->
+        for (mx in 0 until mw) {
+            val x = mx + left
+            val y = my + top
+            if (x < 0 || y < 0 || x >= w || y >= h || mask[my * mw + mx] <= 0f) continue
+            val i = y * w + x
+            val worn = 0.86f + 0.16f * drift(x / cell * 1.3f, y / cell * 1.3f, seed + 7) - 0.20f * max(0f, drift(x / cell * 6f, y / cell * 6f, seed + 8) - 0.35f)
+            val k = mask[my * mw + mx] * worn.coerceIn(0f, 0.96f)
+            r[i] += (colour.r - r[i]) * k
+            g[i] += (colour.g - g[i]) * k
+            b[i] += (colour.b - b[i]) * k
+        }
+    }
+
+    /** Raise whatever is there by [by], for things that are round of themselves. */
+    fun swell(by: (Float, Float) -> Float) = rows(0, h) { y -> for (x in 0 until w) if (a[y * w + x] > 0f) z[y * w + x] += by(x + 0.5f, y + 0.5f) }
 
     /** Darken what is already there, as a pencil or a fold would. */
     fun shade(x: Int, y: Int, amount: Float) {
@@ -342,9 +363,6 @@ class Fabric(val w: Int, val h: Int, val cell: Float, private val seed: Int) {
     }
 
     private companion object {
-        /** Thread laid over other thread sinks into it instead of piling up. The highest cloth is lower than this. */
-        const val SUNK = 0.27f
-
         // Towards the lamp, and halfway between it and the eye.
         const val LX = -0.50f * -1f
         const val LY = -0.56f * -1f

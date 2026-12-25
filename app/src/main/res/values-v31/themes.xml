@@ -1,0 +1,10 @@
+<resources>
+    <!-- Android 12 and newer show the icon while the app starts: the cloth lying on the same dark table Home opens on. -->
+    <style name="Theme.Ludo" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/table</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">@color/table</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+</resources>

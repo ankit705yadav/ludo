@@ -1,37 +1,57 @@
 package app.ludo.p2p.ui
 
-import androidx.compose.foundation.background
+import android.graphics.Typeface
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.core.content.res.ResourcesCompat
+import app.ludo.p2p.R
 import app.ludo.p2p.game.StillCloth
+import app.ludo.p2p.game.drawLoose
 import app.ludo.p2p.look.ClothPlan
+import app.ludo.p2p.look.Studio
+import app.ludo.p2p.look.rememberKit
+import ludo.core.rules.Board
+import ludo.core.rules.Rules
 
 @Composable
 fun HomeScreen(
@@ -43,42 +63,38 @@ fun HomeScreen(
     onName: () -> Unit,
 ) {
     var counting by rememberSaveable { mutableStateOf(false) }
-    BoxWithConstraints(Modifier.fillMaxSize().table().clipToBounds()) {
-        // The cloth itself is the picture, thrown across the top corner of the table.
-        val clearance = maxHeight * 0.34f
-        val cell = LocalDensity.current.run { (maxWidth * 1.12f).toPx() } / ClothPlan.ACROSS
-        StillCloth(
-            ClothPlan(cell, 1.2f, 0),
-            Modifier.align(Alignment.TopStart).offset(x = -maxWidth * 0.30f, y = -maxWidth * 0.92f).wrapContentSize(unbounded = true).rotate(14f),
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0.30f to Ink.Table.copy(alpha = 0f), 0.56f to Ink.Table),
-            ),
-        )
-        Column(
-            Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.Bottom,
-        ) {
-            Spacer(Modifier.height(clearance))
-            Text("Ludo", style = Type.Title, color = Ink.Ivory)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Two to four friends, phone to phone, wherever you are. No account to make.",
-                style = Type.Body,
-                color = Ink.Quiet,
-                modifier = Modifier.fillMaxWidth(0.9f),
-            )
-            Spacer(Modifier.height(28.dp))
+    var players by rememberSaveable { mutableIntStateOf(2) }
+    BackHandler(counting) { counting = false }
+
+    Halves(
+        picture = { w, h -> if (counting) Dyed(players, w, h) else PutAway(w, h) },
+    ) {
+        if (counting) {
+            Text("How many players?", style = Type.Heading, color = Ink.Ivory, modifier = Modifier.semantics { heading() })
+            Spacer(Modifier.height(4.dp))
+            Text("Lay the phone between you. The die goes to whoever's turn it is.", style = Type.Body, color = Ink.Quiet)
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (n in 2..4) {
+                    val chosen = Modifier.weight(1f).semantics { stateDescription = if (n == players) "Chosen" else "" }
+                    if (n == players) MainButton("$n players", onClick = {}, modifier = chosen) else OtherButton("$n players", onClick = { players = n }, modifier = chosen.heightIn(min = 60.dp))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            MainButton("Start game", onClick = {
+                counting = false
+                onLocal(players)
+            })
+            LinkButton("Back", onClick = { counting = false })
+        } else {
+            Text("Two to four friends, phone to phone, wherever you are. No account to make.", style = Type.Body, color = Ink.Quiet)
+            Spacer(Modifier.height(18.dp))
             MainButton("Create game", onCreate)
             Spacer(Modifier.height(12.dp))
-            OtherButton("Join game", onJoin)
-            Spacer(Modifier.height(12.dp))
-            OtherButton("Pass and play", onClick = { counting = true })
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OtherButton("Join game", onJoin, Modifier.weight(1f))
+                OtherButton("Pass and play", onClick = { counting = true }, modifier = Modifier.weight(1f))
+            }
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 LinkButton("How to play", onHowTo)
@@ -86,27 +102,55 @@ fun HomeScreen(
             }
         }
     }
+}
 
-    if (counting) {
-        AlertDialog(
-            onDismissRequest = { counting = false },
-            containerColor = Ink.TableLift,
-            titleContentColor = Ink.Ivory,
-            textContentColor = Ink.Ivory,
-            title = { Text("How many players?", style = Type.Heading) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Everyone plays on this phone and passes it round.", style = Type.Body)
-                    for (n in 2..4) {
-                        OtherButton("$n players", onClick = {
-                            counting = false
-                            onLocal(n)
-                        })
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { LinkButton("Cancel", onClick = { counting = false }) },
-        )
+/** A picture and what there is to do about it: one above the other on a phone, side by side when there is more width than height. */
+@Composable
+private fun Halves(picture: @Composable (Dp, Dp) -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize().table())
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val large = LocalDensity.current.fontScale > 1.5f
+        val wide = maxWidth
+        val high = maxHeight
+        if (maxWidth > maxHeight) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { picture(wide * 0.48f, high - 24.dp) }
+                Column(Modifier.weight(1f).widthIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), content = content)
+            }
+        } else {
+            // The words and buttons take what they need, and the cloth has the rest.
+            val top = (maxHeight - if (large) 430.dp else 300.dp).coerceAtLeast(190.dp)
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height(top), contentAlignment = Alignment.Center) { picture(min(wide, 560.dp), top) }
+                Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 22.dp).padding(bottom = 8.dp), content = content)
+            }
+        }
     }
+}
+
+/** The cloth folded, with the pieces and the die put down on it after the last game. */
+@Composable
+private fun PutAway(w: Dp, h: Dp) {
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val wide = density.run { (w - 20.dp).roundToPx() }
+    val high = density.run { min(h, w * 1.06f).roundToPx() }
+    val cell = wide / 14.5f
+    val image by produceState<ImageBitmap?>(null, wide, high) {
+        value = Studio.folded("Ludo", ResourcesCompat.getFont(context, R.font.khand_bold) ?: Typeface.DEFAULT_BOLD, wide, high, cell)
+    }
+    val kit by rememberKit(cell)
+    Box(Modifier.size(density.run { wide.toDp() }, density.run { high.toDp() }).semantics { contentDescription = "Ludo" }) {
+        image?.let { Image(it, null, Modifier.fillMaxSize()) }
+        Canvas(Modifier.fillMaxSize()) { if (image != null) kit?.let { drawLoose(it, cell) } }
+    }
+}
+
+/** The cloth laid flat, with as many corners dyed as there are players. */
+@Composable
+private fun Dyed(players: Int, w: Dp, h: Dp) {
+    val density = LocalDensity.current
+    val rest = Board.GRID + 2 * (ClothPlan.END + ClothPlan.FRINGE + 0.5f)
+    val cell = density.run { minOf((w - 24.dp).toPx() / ClothPlan.ACROSS, (h - 12.dp).toPx() / rest) }.toInt().toFloat()
+    StillCloth(ClothPlan(cell, 0.5f, 0), Rules.seatsFor(players).toSet())
 }

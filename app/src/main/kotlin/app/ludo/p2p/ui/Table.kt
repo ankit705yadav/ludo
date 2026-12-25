@@ -8,13 +8,16 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -29,10 +32,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -43,19 +48,19 @@ import app.ludo.p2p.game.GameController
 import app.ludo.p2p.game.ordinal
 import app.ludo.p2p.game.watch
 import app.ludo.p2p.look.ClothPlan
+import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.roundToInt
 import ludo.core.rules.Board
 import ludo.core.rules.Effect
 import ludo.core.rules.Phase
 import ludo.core.rules.SEATS
 import ludo.core.rules.SEAT_HOST
 import ludo.net.Status
-import kotlin.math.floor
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /** The game itself: the cloth, one sentence about what is happening, and a way to talk. */
 @Composable
-internal fun Table(controller: GameController, status: Status, onLeave: () -> Unit) {
+internal fun Table(controller: GameController, status: Status, onLeave: () -> Unit, leaving: Boolean, onLeft: () -> Unit) {
     val session = controller.session
     val game = watch(controller) { it.session.state?.game } ?: return
     val local = controller.mode == Mode.LOCAL
@@ -64,11 +69,7 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
     var chatting by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
 
-    if (chatting) {
-        BackHandler { chatting = false }
-        ChatPanel(controller, watch(controller, ::notice), draft, onDraft = { draft = it }, onClose = { chatting = false })
-        return
-    }
+    if (chatting) BackHandler { chatting = false }
 
     val blocking = watch(controller) { c -> c.host?.let { h -> (h.suspect.takeIf { it > 0 } ?: h.waitingFor())?.takeIf(h::canRemove) } }
     val alert = watch(controller) { it.session.diceAlarm != null || it.session.waitingFor() != null }
@@ -76,6 +77,7 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
     val sentenceNow = watch(controller, ::notice)
     val justNow = watch(controller, ::happened)
     val near = watch(controller) { it.isNear(it.dieHolder) }
+    // Measured without the keyboard, which must not shrink the cloth that is being played on.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Room is set aside for the sentence and the buttons first, so that the
         // cloth never changes size while a game is going on.
@@ -98,9 +100,37 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
                 Modifier.zIndex(-1f).size(density.run { plan.width.toDp() }, density.run { (plan.height + 2 * ClothPlan.FRINGE * plan.cell).toDp() }),
                 contentAlignment = Alignment.Center,
             ) {
-                ClothView(controller, plan)
-                Over(controller, plan, onLeave)
+                ClothView(controller, plan, closing = leaving, onClosed = onLeft)
+                if (!leaving) Over(controller, plan)
             }
+        }
+        if (chatting) {
+            // The cloth is held a little further off, and the chat has the rest.
+            // With the keyboard up there is only room to say whose turn it is.
+            val typing = WindowInsets.ime.getBottom(density) > 0
+            val room = if (beside) DpSize(across, maxHeight - around) else DpSize(maxWidth - 8.dp, maxHeight * 0.50f)
+            val far = density.run { min(room.width.toPx() / plan.width, room.height.toPx() / (plan.height + 2 * ClothPlan.PAD * plan.cell)).coerceAtMost(1f) }
+            val small = @Composable {
+                Box(Modifier.zIndex(-1f).size(density.run { (plan.width * far).toDp() }, density.run { ((plan.height + 2 * ClothPlan.PAD * plan.cell) * far).toDp() }), contentAlignment = Alignment.Center) {
+                    Box(Modifier.requiredSize(density.run { plan.width.toDp() }, density.run { plan.height.toDp() }).scale(far), contentAlignment = Alignment.Center) {
+                        ClothView(controller, plan)
+                        Over(controller, plan)
+                    }
+                }
+            }
+            val panel = @Composable { m: Modifier -> ChatPanel(controller, sentenceNow, draft, { draft = it }, { chatting = false }, m) }
+            if (beside) {
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.zIndex(-1f).width(across), contentAlignment = Alignment.Center) { small() }
+                    panel(Modifier.weight(1f).fillMaxHeight())
+                }
+            } else {
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (!typing) small()
+                    panel(Modifier.weight(1f).fillMaxWidth())
+                }
+            }
+            return@BoxWithConstraints
         }
         val top = @Composable {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = header), verticalAlignment = Alignment.CenterVertically) {
@@ -119,8 +149,14 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
             }
             if (details && !local) Details(controller, onRemove = { removing = it })
         }
+        val finished = watch(controller) { it.session.state?.isOver == true && it.stage.isIdle }
         val under = @Composable {
-            if (local) {
+            // Nothing is said until there is a cloth to say it about.
+            if (leaving || !controller.laid) {
+                Spacer(Modifier.height(sentence))
+            } else if (finished) {
+                Result(controller, sentence)
+            } else if (local) {
                 Sentence(if (near) sentenceNow else justNow, sentence)
             } else {
                 Sentence(sentenceNow, sentence, alert)
@@ -135,7 +171,7 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
                 Column(Modifier.weight(1f).fillMaxHeight().padding(end = 12.dp)) {
                     top()
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (local) FarSentence(if (near) justNow else sentenceNow, sentence)
+                        if (local) FarSentence(if (finished) watch(controller, ::outcome) else if (near) justNow else sentenceNow, sentence)
                         under()
                     }
                     talk()
@@ -149,7 +185,7 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (local) FarSentence(if (near) justNow else sentenceNow, sentence)
+                    if (local) FarSentence(if (leaving || !controller.laid) "" else if (finished) watch(controller, ::outcome) else if (near) justNow else sentenceNow, sentence)
                     cloth()
                     under()
                 }
@@ -185,12 +221,11 @@ internal fun fit(w: Float, h: Float, scale: Float, view: Int): ClothPlan {
 private const val LEAST = 0.5f
 private const val MOST = 1.75f
 
-/** What lies over the cloth for a while: the result, and whatever a player just said. */
+/** What a player just said, over their corner of the cloth for a while. */
 @Composable
-private fun Over(controller: GameController, plan: ClothPlan, onLeave: () -> Unit) {
+private fun Over(controller: GameController, plan: ClothPlan) {
     val session = controller.session
     val density = LocalDensity.current
-    if (watch(controller) { it.session.state?.isOver == true && it.stage.isIdle }) Result(controller, onLeave)
     val bubbles = watch(controller) { c -> List(SEATS) { c.bubble(it) } }
     for (seat in 0 until SEATS) {
         val bubble = bubbles[seat] ?: continue
@@ -202,6 +237,39 @@ private fun Over(controller: GameController, plan: ClothPlan, onLeave: () -> Uni
                 .size(density.run { wide.toDp() }),
         ) {
             BubbleView(bubble, if (seat == session.mySeat) "You" else session.nameOf(seat), seat, Modifier.fillMaxSize())
+        }
+    }
+}
+
+/** Who won, in a few words. */
+private fun outcome(controller: GameController): String {
+    val session = controller.session
+    val winner = session.state?.place?.indexOf(1) ?: return ""
+    return if (winner < 0) "" else if (winner == session.mySeat) "You win" else "${session.nameOf(winner)} wins"
+}
+
+/**
+ * The end of a game. The cloth is the picture of it: the winner's thread is
+ * round the hem and every place is sewn under its name, so all that is left to
+ * say is who won, and all there is to do is play again.
+ */
+@Composable
+private fun Result(controller: GameController, height: Dp) {
+    val session = controller.session
+    val me = session.mySeat
+    val asked = watch(controller) { c -> c.guest?.wantsAgain ?: (me != null && me in session.again) }
+    val company = watch(controller) { c -> c.session.state?.let { s -> (0 until SEATS).count { s.inGame[it] && !s.left[it] } } ?: 0 }
+    val can = watch(controller) { it.session.mySeat == null || isUp(it) }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = height).padding(horizontal = 20.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(watch(controller, ::outcome), style = Type.Heading, color = Ink.Ivory, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        when {
+            company < 2 -> Text("Nobody is left to play again with.", style = Type.Small, color = Ink.Quiet, modifier = Modifier.weight(1f))
+            asked -> Text("Waiting for the others to agree.", style = Type.Small, color = Ink.Ivory, modifier = Modifier.weight(1f))
+            else -> MainButton("Play again", session::askAgain, Modifier.weight(1f), enabled = can)
         }
     }
 }

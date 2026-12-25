@@ -56,7 +56,7 @@ and does not start.
 1. Four tokens each. A token leaves the yard only on a 6, onto its start square.
 2. A turn is one roll and then one move of one token by exactly that number.
 3. Landing on another colour sends every token it has there back to its yard,
-   except on the four start squares and the four star squares, which are safe.
+   except on the four start squares and the four others with a flower, which are safe.
    There are no blocks: tokens pass and share freely.
 4. A 6, a capture, or a token reaching home earns another roll: one, however
    many of those happened. A third 6 in a row counts for nothing and ends the
@@ -167,7 +167,34 @@ differs it takes the host's and counts a repair. That count should stay at zero.
 
 On screen, the match and the picture of it are separate. The state changes at
 once; `app/.../game/Stage.kt` plays the moves one after another and hurries
-when it falls behind.
+when it falls behind. `Scene.kt` adds what is only for the eye, such as the
+light, the thread and the die in the air. It follows the stage and is never
+waited for, so no effect can slow a game down.
+
+### The cloth
+
+Before Ludo there was chaupar, played on an embroidered cloth and rolled up
+afterwards. The app is one such cloth on a dark table, and everything on it is
+made by the code in `app/.../look/`; the only file shipped is the lettering.
+
+- `Fabric.kt` gives every pixel a colour and a height, and then lights it with
+  one lamp, up and to the left. It is plain Kotlin, so it looks the same on
+  every version of Android and can be tested, and looked at, on a computer.
+- `Needle.kt` has the stitches, `Border.kt` the figures along the two ends,
+  `ClothPainter.kt` the board, `Pieces.kt` the pieces, die and table, and
+  `Faces.kt` the six reactions.
+- `Studio.kt` turns these into pictures away from the main thread, once, and
+  keeps them. While one is being made the cloth lies rolled up on the table.
+- `Dyes.kt` is the only list of colours. A test holds the four players' dyes
+  apart for people who see colour differently.
+
+The border comes from the match and the game number, which every phone at the
+table knows, so all of them sew the same one. Anything lasting on the cloth
+comes from the state of the match alone, for the same reason.
+
+Names and headings are in [Khand](https://github.com/google/fonts/tree/main/ofl/khand)
+by the Indian Type Foundry, under the SIL Open Font License, which ships with
+the app in `assets/Khand-OFL.txt`.
 
 ### Choices worth knowing about
 
@@ -192,10 +219,11 @@ Two phones on either side of a rule change would disagree, so when you make one:
 
 ```
 ./gradlew :core:test                       # rules, dice, and whole tables over a pretend network
-./gradlew :app:testDebugUnitTest           # what is drawn ends up where the match is
+./gradlew :app:testDebugUnitTest           # what is drawn is true, the colours, the cloth
 ./gradlew :app:connectedDebugAndroidTest   # the same fixed games on an attached device
 scripts/table-test.sh                      # a real four-player network game; see the top of the script
 PEER_HOSTS=1 scripts/table-test.sh         # the same with the computer hosting
+scripts/look.sh pictures                   # photographs every screen and state onto one sheet
 ```
 
 The terminal player can also misbehave on purpose, to see the app refuse it:

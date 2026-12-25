@@ -49,6 +49,9 @@ class Stage(private val sound: (Sound, Float) -> Unit) {
     var note: Effect? = null
         private set
 
+    /** The phone has animations turned off: things go straight to where they belong, and only sentences take time. */
+    var calm = false
+
     private val queue = ArrayDeque<Act>()
     private var current: Act? = null
     private var spent = 0L
@@ -164,7 +167,7 @@ class Stage(private val sound: (Sound, Float) -> Unit) {
     }
 
     private fun add(nanos: Long, begin: () -> Unit = {}, end: () -> Unit = {}) {
-        queue.addLast(Act(nanos, begin, end))
+        queue.addLast(Act(if (calm && nanos != READ_NANOS) 1L else nanos, begin, end))
     }
 
     fun onFrame(elapsedNanos: Long) {

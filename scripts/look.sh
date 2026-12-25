@@ -19,8 +19,8 @@ ADB_BIN=${ADB:-$(command -v adb || echo "$HOME/Android/Sdk/platform-tools/adb")}
 PKG=app.ludo.p2p
 OUT=${1:?where to put the pictures}; shift
 STATES=("$@")
-[ $# -gt 0 ] || STATES=(home count name join howto lobbyhost lobbyguest pass2 pass4 mid myroll theirs two crowd capture nearly names away faces bubble chat win
-    mid@small pass4@small mid@text130 names@text200 mid@tablet)
+[ $# -gt 0 ] || STATES=(home count name join howto lobbyhost lobbyguest pass2 pass4 mid myroll theirs two crowd capture nearly names away faces bubble chat win joining refused dicefail ask
+    mid@small pass4@small mid@text130 names@text200 mid@tablet home@small home@tablet howto@text130 lobbyhost@small)
 SERIAL=${SERIAL:-$(timeout 10 "$ADB_BIN" devices | awk 'NR>1 && $2=="device" {print $1}' | head -1)}
 [ -n "$SERIAL" ] || { echo "no device attached"; exit 2; }
 adb() { timeout 40 "$ADB_BIN" -s "$SERIAL" "$@"; }
@@ -53,11 +53,11 @@ for s in "${STATES[@]}"; do
     # Dialogs outlive the state they were opened in, so those start clean too.
     case $state in home|count|name) FRESH=1 ;; esac
     [ -z "$FRESH" ] || adb shell am force-stop $PKG
-    adb shell am start -n $PKG/.MainActivity --es show "$state" >/dev/null 2>&1
+    adb shell am start -n $PKG/.MainActivity --es show "${state/ask/mid}" >/dev/null 2>&1
     [ -z "$FRESH" ] || sleep 1.8
     FRESH=; case $state in count|name) FRESH=1 ;; esac
-    case $state in count|chat) sleep 1; adb shell "uiautomator dump /sdcard/look.xml >/dev/null; cat /sdcard/look.xml; rm /sdcard/look.xml" | tr '>' '\n' |
-            grep -E "=\"$([ "$state" = count ] && echo 'Pass and play' || echo 'Chat')" | grep -o 'bounds="[^"]*"' | tail -1 | grep -o '[0-9]*' | paste -sd' ' |
+    case $state in count|chat|ask) sleep 1; adb shell "uiautomator dump /sdcard/look.xml >/dev/null; cat /sdcard/look.xml; rm /sdcard/look.xml" | tr '>' '\n' |
+            grep -E "=\"$(case $state in count) echo 'Pass and play' ;; ask) echo Leave ;; *) echo Chat ;; esac)" | grep -o 'bounds="[^"]*"' | tail -1 | grep -o '[0-9]*' | paste -sd' ' |
             awk '{print int(($1+$3)/2), int(($2+$4)/2)}' | { read -r x y && adb shell input tap "$x" "$y"; } ;; esac
     sleep "$(case $state in faces|bubble) echo "${SOON:-2.3}" ;; chat) echo 3 ;; *) echo "${WAIT:-3}" ;; esac)"
     adb exec-out screencap -p > "$OUT/$s.png"

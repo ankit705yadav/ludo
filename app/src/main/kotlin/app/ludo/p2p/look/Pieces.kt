@@ -143,6 +143,18 @@ fun pips(n: Int): List<Pair<Int, Int>> = buildList {
     if (n == 6) { add(-1 to 0); add(1 to 0) }
 }
 
+/** The cloth rolled up, lying across the table: [w] by [h] pixels, shadow included. The lamp makes it round. */
+fun roll(w: Int, h: Int, cell: Float): Picture {
+    val f = Fabric(w, h, cell, 17)
+    val r = h * 0.40f
+    val y0 = h * 0.44f
+    f.lay(0f, y0 - r, w.toFloat(), y0 + r, Tint(Dye.KORA).times(0.96f), 0f, uneven = 0.05f) { x, y -> box(x - w / 2f, y - y0, w / 2f - cell * 0.6f, r, cell * 0.12f) }
+    f.swell { _, y -> ((y - y0) / r).let { t -> if (t > -1 && t < 1) sqrt(1 - t * t) * r * 0.8f else 0f } }
+    val n = Needle(f, 0f, y0, 1f, 0f, 1f, max(2.2f, cell * 0.1f), Chance(3))
+    n.running(2, Tint(Dye.IVORY), curve = straight(cell, r * 0.34f, w - cell, r * 0.34f))
+    return Picture(w, h, f.lit(weave = Weave(w, h, max(2.4f, cell * 0.056f), 5, cell * 0.0165f, 0.06f)))
+}
+
 /** The table: handloom dyed until it is nearly black. A tile that meets itself on every side. */
 fun table(size: Int, pitch: Float): Picture = swatch(size, pitch, Dye.TABLE, 0.17f, 0.13f)
 

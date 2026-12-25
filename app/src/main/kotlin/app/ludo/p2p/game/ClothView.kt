@@ -1,6 +1,11 @@
 package app.ludo.p2p.game
 
 import android.graphics.Typeface
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -24,23 +30,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -73,16 +86,8 @@ import app.ludo.p2p.look.toImage
 import app.ludo.p2p.ui.Dyes
 import app.ludo.p2p.ui.Ink
 import app.ludo.p2p.ui.Type
+import app.ludo.p2p.ui.sewnLine
 import app.ludo.p2p.ui.tacked
-import ludo.core.rules.Board
-import ludo.core.rules.Cell
-import ludo.core.rules.HOME
-import ludo.core.rules.NOBODY
-import ludo.core.rules.OFF
-import ludo.core.rules.SEATS
-import ludo.core.rules.START
-import ludo.core.rules.TOKENS
-import ludo.core.rules.YARD
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -90,6 +95,15 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import ludo.core.rules.Board
+import ludo.core.rules.Cell
+import ludo.core.rules.GameState
+import ludo.core.rules.HOME
+import ludo.core.rules.NOBODY
+import ludo.core.rules.OFF
+import ludo.core.rules.SEATS
+import ludo.core.rules.TOKENS
+import ludo.core.rules.YARD
 
 /**
  * The pieces of one player on one square. They are always at the same step
@@ -143,7 +157,7 @@ private fun homeSpot(plan: ClothPlan, seat: Int, sewn: Int): Place {
  * It is as large as [plan] says, and its fringe and shadow hang outside that.
  */
 @Composable
-fun ClothView(controller: GameController, plan: ClothPlan, modifier: Modifier = Modifier) {
+fun ClothView(controller: GameController, plan: ClothPlan, modifier: Modifier = Modifier, closing: Boolean = false, onClosed: () -> Unit = {}) {
     val table = watch(controller) { it.session.state?.let { s -> Setting((0 until SEATS).filter { n -> s.inGame[n] }.toSet(), borderSeed(s.matchId, s.game)) } } ?: return
     val sewn by rememberCloth(plan, table.seats, table.border)
     val kit by rememberKit(plan.cell)
@@ -151,12 +165,33 @@ fun ClothView(controller: GameController, plan: ClothPlan, modifier: Modifier = 
     val measurer = rememberTextMeasurer()
     val local = controller.mode == Mode.LOCAL
 
-    Box(modifier.size(px.run { plan.width.toDp() }, px.run { plan.height.toDp() })) {
-        Canvas(Modifier.fillMaxSize()) { sewn?.let { drawCloth(it, plan) } }
+    // Unrolled once for each match, and rolled up again when it is over.
+    val open = remember(controller) { Animatable(if (controller.laid) 1f else 0f) }
+    val dyed = remember(controller) { Animatable(if (controller.laid) 1f else 0f) }
+    val ready = sewn != null && kit != null
+    LaunchedEffect(controller, ready, closing) {
+        if (closing) {
+            open.animateTo(0f, tween(440, easing = FastOutLinearInEasing))
+            onClosed()
+        } else if (ready && !controller.laid) {
+            open.animateTo(1f, tween(820, easing = FastOutSlowInEasing))
+            dyed.animateTo(1f, tween(760, easing = LinearEasing))
+            controller.laid = true
+        }
+    }
+
+    Box(modifier.size(px.run { plan.width.toDp() }, px.run { plan.height.toDp() }).unrolled(plan, { kit?.roll }) { if (ready) open.value else 0f }) {
         Canvas(Modifier.fillMaxSize()) {
+            sewn?.let { drawCloth(it, plan) }
+            if (dyed.value < 1f) drawUndyed(plan, table.seats, dyed.value)
+        }
+        // Nobody sets the pieces out before the cloth is ready for them.
+        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = ((dyed.value - 0.6f) / 0.4f).coerceIn(0f, 1f) }) {
             controller.tick
             val things = kit
-            if (things != null && sewn != null) drawMatch(controller, plan, things, sewn!!, measurer)
+            if (things != null && sewn != null) {
+                drawMatch(controller.stage, controller.scene, state(controller) ?: return@Canvas, controller.movable(), controller.canRollNow(), plan, things, sewn!!, measurer)
+            }
         }
         for (n in 0 until SEATS) {
             val seat = (plan.view + n) % SEATS
@@ -181,6 +216,45 @@ fun ClothView(controller: GameController, plan: ClothPlan, modifier: Modifier = 
         }
         BoardTouch(controller, plan)
         DieTouch(controller, plan)
+    }
+}
+
+/**
+ * As much of the cloth as is [open], from 0 to 1. The rest is on the roll, which
+ * travels away from the nearest player and gets thinner as it goes.
+ */
+private fun Modifier.unrolled(plan: ClothPlan, roll: () -> ImageBitmap?, open: () -> Float): Modifier = drawWithContent {
+    val p = open()
+    if (p >= 1f) return@drawWithContent drawContent()
+    val out = ClothPlan.PAD * plan.cell
+    val end = plan.height + out
+    val edge = end - (plan.height + 2 * out) * p
+    if (p > 0f) clipRect(-out, edge, plan.width + out, end) { this@drawWithContent.drawContent() }
+    val image = roll() ?: return@drawWithContent
+    // The last of it lies flat instead of vanishing.
+    val thick = (0.35f + 0.65f * kotlin.math.sqrt(1 - p)) * (((1 - p) / 0.06f).coerceAtMost(1f))
+    withTransform({
+        translate(plan.width / 2 - image.width / 2f, edge - image.height * thick * 0.52f)
+        scale(1f, thick, Offset.Zero)
+    }) { drawImage(image) }
+}
+
+/** The corners before the dye has taken: it spreads from the four nests until it meets itself. */
+private fun DrawScope.drawUndyed(plan: ClothPlan, seats: Set<Int>, taken: Float) {
+    val u = plan.cell
+    val half = ClothPlan.YARD_HALF * u
+    for (seat in seats) {
+        val c = plan.yard(seat)
+        val spread = Path().apply {
+            for (t in 0 until TOKENS) plan.nest(seat, t).let { n ->
+                // No two drops spread alike.
+                val reach = ease(taken * 1.25f - 0.08f * ((t * 7 + seat * 3) % 4)) * 3.3f * u
+                if (reach > 0f) addOval(Rect(n.x - reach * 1.06f, n.y - reach * 0.94f, n.x + reach * 1.06f, n.y + reach * 0.94f))
+            }
+        }
+        clipPath(spread, ClipOp.Difference) {
+            drawRoundRect(Ink.Kora, Offset(c.x - half, c.y - half), Size(half * 2, half * 2), CornerRadius(u * 0.34f), alpha = 0.94f)
+        }
     }
 }
 
@@ -326,16 +400,18 @@ private fun standing(controller: GameController, seat: Int): Standing? {
     val state = session.state ?: return null
     if (!state.inGame[seat]) return null
     val away = !state.left[seat] && !session.isHere(seat)
+    val home = (0 until TOKENS).count { controller.stage.shown[seat * TOKENS + it] == HOME }
     return Standing(
         name = if (session.mySeat == seat) "You" else session.nameOf(seat),
-        home = (0 until TOKENS).count { controller.stage.shown[seat * TOKENS + it] == HOME },
+        home = home,
         turn = !(state.isOver && controller.stage.isIdle) && controller.dieHolder == seat,
         gone = state.left[seat] || away,
         // How many are home can be seen in the middle of the cloth, so only what cannot is written.
         line = when {
             state.left[seat] -> "Left"
             away -> "Away"
-            state.place[seat] > 0 -> ordinal(state.place[seat])
+            // Not before the piece that did it has been seen to arrive.
+            state.place[seat] > 0 && (home == TOKENS || controller.stage.isIdle) -> ordinal(state.place[seat]) + if (state.isOver && seat in session.again) ", ready" else ""
             else -> null
         },
     )
@@ -368,16 +444,22 @@ private fun DrawScope.drawAt(image: ImageBitmap, x: Float, y: Float, scale: Floa
     }) { drawImage(image, alpha = alpha, colorFilter = filter) }
 }
 
-private fun DrawScope.drawMatch(controller: GameController, plan: ClothPlan, kit: Kit, sewn: Sewn, measurer: TextMeasurer) {
-    val stage = controller.stage
-    val scene = controller.scene
-    val state = controller.session.state ?: return
+private fun state(controller: GameController) = controller.session.state
+
+/**
+ * Everything on the cloth that can change. [can] are the tokens of whoever is
+ * to move that may be moved, and [roll] is whether the die is waiting to be tapped.
+ */
+internal fun DrawScope.drawMatch(
+    stage: Stage, scene: Scene, state: GameState, can: List<Int>, roll: Boolean, plan: ClothPlan, kit: Kit, sewn: Sewn, measurer: TextMeasurer, withDie: Boolean = true,
+) {
     val u = plan.cell
 
-    drawPetals(plan, stage, sewn)
+    drawHem(plan, scene)
+    drawPetals(plan, stage, scene, sewn)
+    drawPucker(plan, scene)
     drawTrail(plan, scene, kit)
 
-    val can = controller.movable()
     val all = piles(plan, stage)
     val (ready, still) = all.partition { it.seat == state.toMove && it.token in can }
     for (p in still) drawPile(p, kit, u, measurer, lift = 0f)
@@ -397,7 +479,7 @@ private fun DrawScope.drawMatch(controller: GameController, plan: ClothPlan, kit
     }
 
     stage.flight?.let { f -> drawFlight(f, plan, kit, stage) }
-    drawDie(controller, plan, kit)
+    if (withDie) drawDie(scene, roll, plan, kit)
 }
 
 /** How high a piece that can be moved is held, in squares. It stays there; nothing throbs while nobody is touching it. */
@@ -444,23 +526,90 @@ private fun DrawScope.drawFlight(f: Stage.Flight, plan: ClothPlan, kit: Kit, sta
     // Swept back low and even; a hop leaves the cloth.
     val swept = f.to == YARD
     val t = if (swept) ease(f.t) else f.t
+    if (swept) {
+        // The thread that held it has snapped, and its own yard reels it in.
+        val nest = Offset(b.x, b.y)
+        val piece = Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+        val slack = Path().apply {
+            moveTo(nest.x, nest.y)
+            val bow = (1 - f.t) * u * 0.5f * sin(f.t * 22f)
+            quadraticTo((nest.x + piece.x) / 2 + bow, (nest.y + piece.y) / 2 - bow, piece.x, piece.y)
+        }
+        drawPath(slack, Color.Black.copy(alpha = 0.35f), style = Stroke(u * 0.10f, cap = StrokeCap.Round))
+        drawPath(slack, Dyes[seat].base, style = Stroke(u * 0.085f, cap = StrokeCap.Round))
+    }
     val hop = if (swept) 0.05f else sin(f.t * PI).toFloat() * 0.5f
     val scale = if (f.to == HOME) 1f - 0.55f * t else 1f
     piece(kit, seat, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t - hop * u * 0.55f, Kit.PIECE * u * scale * (1 + hop * 0.35f), u, hop)
 }
 
 /** One sewn petal for every token that has got home. */
-private fun DrawScope.drawPetals(plan: ClothPlan, stage: Stage, sewn: Sewn) {
+private fun DrawScope.drawPetals(plan: ClothPlan, stage: Stage, scene: Scene, sewn: Sewn) {
     val c = plan.middle
     val k = plan.cell / sewn.plan.cell
     for (seat in 0 until SEATS) {
         val home = (0 until TOKENS).count { stage.shown[seat * TOKENS + it] == HOME }
-        for (petal in sewn.petals[seat].take(home)) {
-            withTransform({
-                translate(c.x + petal.dx * k, c.y + petal.dy * k)
-                scale(k, k, Offset.Zero)
-            }) { drawImage(petal.image) }
+        sewn.petals[seat].take(home).forEachIndexed { i, petal ->
+            val lay = {
+                withTransform({
+                    translate(c.x + petal.dx * k, c.y + petal.dy * k)
+                    scale(k, k, Offset.Zero)
+                }) { drawImage(petal.image) }
+            }
+            // The newest is being sewn, from the middle of the cloth outwards.
+            val done = scene.petal[seat]
+            if (i == home - 1 && done < 1f) {
+                val reach = (ClothPainter.PETAL_FROM + (ClothPlan.PETAL + 0.1f - ClothPainter.PETAL_FROM) * done) * plan.cell
+                clipPath(Path().apply { addOval(Rect(Offset(c.x, c.y), reach)) }) { lay() }
+            } else {
+                lay()
+            }
         }
+    }
+}
+
+/** The winner's thread, running from their corner right round the edge of the cloth. */
+private fun DrawScope.drawHem(plan: ClothPlan, scene: Scene) {
+    if (scene.winner == NOBODY) return
+    val m = ClothPlan.HEM * 0.55f * plan.cell
+    val w = plan.width
+    val h = plan.height
+    val at = plan.yard(scene.winner)
+    // Corners clockwise, beginning with theirs.
+    val corners = listOf(Offset(m, h - m), Offset(m, m), Offset(w - m, m), Offset(w - m, h - m))
+    val start = if (at.x < w / 2) (if (at.y > h / 2) 0 else 1) else (if (at.y < h / 2) 2 else 3)
+    var left = ease(scene.hem) * 2 * (w - 2 * m + h - 2 * m)
+    val thread = plan.cell * 0.17f
+    val line = Path().apply {
+        moveTo(corners[start].x, corners[start].y)
+        for (k in 1..4) {
+            val a = corners[(start + k - 1) % 4]
+            val b = corners[(start + k) % 4]
+            val long = (b - a).getDistance()
+            val t = (left / long).coerceIn(0f, 1f)
+            (a + (b - a) * t).let { lineTo(it.x, it.y) }
+            left -= long
+            if (left <= 0f) break
+        }
+    }
+    sewnLine(line, Dyes[scene.winner].base, thread)
+}
+
+/** Where a piece was pulled away the cloth is drawn up into folds, which then fall flat again. */
+private fun DrawScope.drawPucker(plan: ClothPlan, scene: Scene) {
+    val hop = scene.tugged ?: return
+    if (scene.settled >= 1f) return
+    val c = plan.centre(Board.cell(hop.seat, hop.from))
+    val u = plan.cell
+    val up = (scene.settled * 6f).coerceAtMost(1f) * (1 - scene.settled) * (1 - scene.settled)
+    for (k in 0 until 9) {
+        val a = k * 2 * PI.toFloat() / 9 + hop.from
+        val d = Offset(cos(a), sin(a))
+        val side = Offset(-d.y, d.x) * (u * 0.05f)
+        val from = Offset(c.x, c.y) + d * (u * 0.18f)
+        val to = Offset(c.x, c.y) + d * (u * (0.75f + 0.35f * (k % 3)) * (0.5f + up))
+        drawLine(Color.Black.copy(alpha = 0.42f * up), from + side, to + side, u * 0.10f, StrokeCap.Round)
+        drawLine(Color.White.copy(alpha = 0.50f * up), from - side, to - side, u * 0.07f, StrokeCap.Round)
     }
 }
 
@@ -470,6 +619,8 @@ private fun DrawScope.drawTrail(plan: ClothPlan, scene: Scene, kit: Kit) {
         val from = if (hop.from == YARD) return@forEachIndexed else plan.centre(Board.cell(hop.seat, hop.from))
         val to = plan.centre(Board.cell(hop.seat, hop.to))
         val done = if (i == scene.trail.lastIndex) scene.needle else 1f
+        // Pulled out from the end where it was begun.
+        if ((i + 0.5f) / scene.trail.size < scene.pulled) return@forEachIndexed
         val angle = kotlin.math.atan2(to.y - from.y, to.x - from.x) * 180f / PI.toFloat()
         for (t in listOf(0.25f, 0.75f)) {
             if (done < t) continue
@@ -508,8 +659,7 @@ private val dusk: ImageBitmap by lazy { dusk(128).toImage() }
 private const val DUSK_REACH = 40f
 private const val DARK = 0.38f
 
-private fun DrawScope.drawDie(controller: GameController, plan: ClothPlan, kit: Kit) {
-    val scene = controller.scene
+private fun DrawScope.drawDie(scene: Scene, ready: Boolean, plan: ClothPlan, kit: Kit) {
     val m = scene.die
     val u = plan.cell
     val wide = Kit.DIE * u
@@ -520,11 +670,10 @@ private fun DrawScope.drawDie(controller: GameController, plan: ClothPlan, kit: 
     val y = far.y + (near.y - far.y) * scene.dieAt + m.y * wide
     val high = m.z + passing * 0.7f
     val size = wide * (1 + high * 0.16f)
-    val ready = controller.canRollNow()
 
     if (ready) {
         // Yours to pick up: the ring it lies in is sewn bright.
-        val ring = plan.dieSpot(controller.isNear(controller.dieHolder))
+        val ring = plan.dieSpot(scene.dieAt > 0.5f)
         drawAt(kit.call, ring.x, ring.y)
     }
     drawAt(kit.shadow, x + u * (0.13f + high * 0.7f), y + u * (0.20f + high * 1.1f), size * (1.42f + high * 0.2f) / kit.shadow.width, alpha = (0.95f - high * 0.28f).coerceAtLeast(0.3f))
@@ -571,19 +720,31 @@ private fun DrawScope.cube(turn: Turn, size: Float, kit: Kit) {
 
 private fun shaded(rgb: Int, k: Float) = Color(((rgb shr 16) and 255) / 255f * k, ((rgb shr 8) and 255) / 255f * k, (rgb and 255) / 255f * k)
 
-/** The cloth with pieces on it, for the home screen. */
+/** A cloth nobody is playing on, with the tokens of [seats] waiting in their yards. */
 @Composable
-fun StillCloth(plan: ClothPlan, modifier: Modifier = Modifier) {
-    val sewn by rememberCloth(plan, setOf(0, 1, 2, 3), 7L)
+fun StillCloth(plan: ClothPlan, seats: Set<Int>, modifier: Modifier = Modifier) {
+    val sewn by rememberCloth(plan, seats, 7L)
     val kit by rememberKit(plan.cell)
     val px = LocalDensity.current
     Canvas(modifier.size(px.run { plan.width.toDp() }, px.run { plan.height.toDp() })) {
         sewn?.let { drawCloth(it, plan) }
         val things = kit ?: return@Canvas
-        val out = mapOf(0 to 17, 1 to 30, 2 to 4, 3 to 53)
-        for (seat in 0 until SEATS) for (t in 0 until TOKENS) {
-            val at = if (t == 0) plan.centre(Board.cell(seat, out.getValue(seat))) else plan.nest(seat, t)
-            piece(things, seat, at.x, at.y, Kit.PIECE * plan.cell, plan.cell, 0f)
-        }
+        for (seat in seats) for (t in 0 until TOKENS) plan.nest(seat, t).let { piece(things, seat, it.x, it.y, Kit.PIECE * plan.cell, plan.cell, 0f) }
     }
+}
+
+/** What was left on the folded cloth after the last game. */
+internal fun DrawScope.drawLoose(kit: Kit, u: Float) {
+    val y = size.height
+    val x = size.width
+    val at = listOf(Offset(x - 2.9f * u, y - 3.0f * u), Offset(x - 1.75f * u, y - 2.35f * u), Offset(2.0f * u, 1.9f * u), Offset(3.2f * u, 1.35f * u))
+    at.forEachIndexed { seat, c -> piece(kit, seat, c.x, c.y, Kit.PIECE * u * 1.12f, u, 0.03f) }
+    drawSmallDie(kit, 6, x - 2.2f * u, 1.9f * u, u)
+}
+
+/** The die lying still with [n] up. */
+internal fun DrawScope.drawSmallDie(kit: Kit, n: Int, x: Float, y: Float, u: Float) {
+    val wide = Kit.DIE * u * 0.86f
+    drawAt(kit.shadow, x + u * 0.13f, y + u * 0.20f, wide * 1.42f / kit.shadow.width, alpha = 0.95f)
+    translate(x, y) { cube(DieMotion().also { it.lie(n) }.turn, wide, kit) }
 }

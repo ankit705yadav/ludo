@@ -83,12 +83,44 @@ object Showcase {
         }.also { if (name == "chat") talk(it) }
         "faces" -> online(3) { play(die = 0, mover = 1) }.also(::react)
         "bubble" -> online(3) { play(die = 0, mover = 1) }.also(::talk)
+        "joining" -> GuestSession(MemoryHub().guest("g1"), "Meera", null, MemoryKeeper())
+        "refused" -> {
+            hub = MemoryHub()
+            HostSession(hub.host, "host", plain[0], MATCH, null, MemoryKeeper())
+            hub.host.connect()
+            val line = hub.guest("g1")
+            GuestSession(line, "Meera", null, MemoryKeeper(), rulesVersion = 1).also {
+                line.connect()
+                hub.pump()
+            }
+        }
+        "dicefail" -> SavedTable(
+            MATCH, 1, listOf(SavedPlayer(0, "host", plain[0]), SavedPlayer(1, "", plain[1])), null, 1, "The roll was changed after both halves were fixed.",
+        ).let { GuestSession(MemoryHub().guest("g1"), "Meera", it, MemoryKeeper()) }
         "lobbyhost" -> lobby(host = true)
         "lobbyguest" -> lobby(host = false)
         "pass2" -> local(2) {
             seat(0, 14, YARD, YARD, YARD)
             seat(2, 6, 22, YARD, YARD)
             roll(2)
+        }
+        // These play themselves on: the only move is made after a moment.
+        "winning" -> local(2) {
+            seat(0, HOME, HOME, HOME, 53)
+            seat(2, HOME, 22, 30, YARD)
+            choose(0, 3)
+        }
+        "gethome" -> local(4) {
+            seat(0, HOME, 53, YARD, YARD)
+            seat(1, 12, YARD, YARD, YARD)
+            seat(2, 30, YARD, YARD, YARD)
+            seat(3, 8, YARD, YARD, YARD)
+            choose(0, 3)
+        }
+        "takes" -> local(2) {
+            seat(0, 19, YARD, YARD, YARD)
+            seat(2, 49, YARD, YARD, 3)
+            choose(0, 4)
         }
         "pass4" -> local(4) { play(die = 5, mover = 0) }
         else -> null

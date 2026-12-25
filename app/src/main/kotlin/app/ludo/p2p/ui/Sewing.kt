@@ -13,12 +13,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -48,6 +50,14 @@ fun Modifier.table(): Modifier {
     }
 }
 
+/** Running stitch along any line. */
+fun DrawScope.sewnLine(line: Path, colour: Color, thread: Float) {
+    val dash = PathEffect.dashPathEffect(floatArrayOf(thread * 2.6f, thread * 2.2f))
+    translate(thread * 0.25f, thread * 0.4f) { drawPath(line, Color.Black.copy(alpha = 0.34f), style = Stroke(thread, cap = StrokeCap.Round, pathEffect = dash)) }
+    drawPath(line, colour, style = Stroke(thread, cap = StrokeCap.Round, pathEffect = dash))
+    translate(-thread * 0.12f, -thread * 0.18f) { drawPath(line, Color.White.copy(alpha = 0.30f), style = Stroke(thread * 0.3f, cap = StrokeCap.Round, pathEffect = dash)) }
+}
+
 /** Running stitch along the edge of a rounded box, a little inside it. */
 fun DrawScope.stitched(colour: Color, inset: Float, corner: Float, thread: Float) {
     val dash = PathEffect.dashPathEffect(floatArrayOf(thread * 2.6f, thread * 2.4f))
@@ -73,7 +83,6 @@ fun Modifier.patch(cloth: Int = Vat.BLEACHED, thread: Color = Ink.Iron, corner: 
         for (k in 3 downTo 1) drawRoundRect(Color.Black.copy(alpha = 0.13f), Offset(k * 0.8f * scale, k * 1.2f * scale), size, r)
         drawRoundRect(plain, cornerRadius = r)
         tile?.let { drawRoundRect(tiled(it), cornerRadius = r) }
-        drawRoundRect(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Transparent, Color.Black.copy(alpha = 0.12f)), Offset.Zero, Offset(size.width, size.height)), cornerRadius = r)
         stitched(thread, inset.toPx(), corner.toPx(), 1.7f * scale)
     }
 }

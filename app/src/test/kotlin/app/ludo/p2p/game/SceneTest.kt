@@ -101,6 +101,63 @@ class SceneTest {
     }
 
     @Test
+    fun theLastTokenHomeIsSewnAndThenTheHem() {
+        for (calm in listOf(false, true)) {
+            val stage = Stage { _, _ -> }.also { it.calm = calm }
+            val scene = Scene(stage)
+            val s = Rules.newMatch(1L, Rules.seatsFor(2))
+            for (t in 0..2) s.tokens[t] = HOME
+            s.tokens[3] = 55
+            s.phase = Phase.MOVE
+            s.die = 1
+            stage.jumpTo(s)
+            scene.follow(0, 0, true)
+            assertFalse("what was already home is already sewn", scene.isMoving)
+            val done = Rules.apply(s, Event.Move(0, 3))!!
+            assertEquals(1, done.state.place[0])
+            stage.play(done.effects, done.state)
+            var least = 1f
+            var frames = 0
+            while (!stage.isIdle || scene.isMoving) {
+                stage.onFrame(16_000_000)
+                scene.follow(16_000_000, NOBODY, true, first = 0)
+                if (stage.shown[3] != HOME) assertEquals("nobody has won before it is seen", NOBODY, scene.winner)
+                least = minOf(least, scene.petal[0], scene.hem)
+                assertTrue(++frames < 1000)
+            }
+            assertEquals(0, scene.winner)
+            assertEquals(1f, scene.hem, 0f)
+            assertEquals("with animations off nothing is drawn out", calm, least == 1f)
+            if (calm) assertTrue("$frames frames", frames < 20)
+        }
+    }
+
+    @Test
+    fun effectsNeverHoldUpTheNextRoll() {
+        val stage = Stage { _, _ -> }
+        val s = Rules.newMatch(1L, Rules.seatsFor(4))
+        stage.jumpTo(s)
+        // One square, a capture and a token home, in the time they have always taken.
+        stage.play(listOf(Effect.Moved(0, 0, 4, 5), Effect.Captured(0, 1, 0, 44), Effect.GotHome(0, 1)), s)
+        var ms = 0
+        while (!stage.isIdle) {
+            stage.onFrame(1_000_000)
+            ms++
+        }
+        assertTrue("$ms ms", ms <= 130 + 380 + 260 + 3)
+    }
+
+    @Test
+    fun lessonsShowWhatTheySay() {
+        fun effects(l: Lesson) = Rules.apply(l.before(), Event.Move(0, 0))!!.effects
+        assertEquals(0, effects(Lesson.OUT).filterIsInstance<Effect.Moved>().single().to)
+        assertTrue(effects(Lesson.CAPTURE).any { it is Effect.Captured })
+        assertFalse(effects(Lesson.SAFE).any { it is Effect.Captured })
+        assertTrue("it lands beside the other", landing(Lesson.SAFE.before(), 0).at == 8)
+        assertTrue(effects(Lesson.HOME).any { it is Effect.GotHome })
+    }
+
+    @Test
     fun theBoardForetellsWhatTheRulesDo() {
         val rng = Rng(5)
         var captures = 0

@@ -1,12 +1,16 @@
 package app.ludo.p2p.ui
 
+import android.graphics.Typeface
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,10 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,19 +36,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
+import androidx.core.content.res.ResourcesCompat
+import app.ludo.p2p.R
 import app.ludo.p2p.data.Mode
+import app.ludo.p2p.game.Feel
 import app.ludo.p2p.game.GameController
 import app.ludo.p2p.game.GameLoop
-import app.ludo.p2p.game.ordinal
-import app.ludo.p2p.look.Studio
 import app.ludo.p2p.game.watch
+import app.ludo.p2p.look.Dye
+import app.ludo.p2p.look.Studio
+import app.ludo.p2p.look.rememberKit
 import kotlinx.coroutines.flow.MutableStateFlow
+import ludo.core.match.Player
 import ludo.core.net.Refusal
 import ludo.core.rules.SEATS
 import ludo.core.rules.SEAT_HOST
@@ -66,10 +80,8 @@ fun GameScreen(
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
-    val pulse = controller.turnPulse
-    LaunchedEffect(pulse) {
-        if (pulse > 0) view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-    }
+    val touch = controller.touch
+    LaunchedEffect(touch) { touch?.let { view.performHapticFeedback(constant(it.second)) } }
 
     val idle = remember { MutableStateFlow<Status>(Status.Idle) }
     val none = remember { MutableStateFlow<String?>(null) }
@@ -84,6 +96,7 @@ fun GameScreen(
     val ended = refusal != null || alarm != null
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
     val leave = { if (ended) onLeave() else confirmLeave = true }
+    var leaving by remember { mutableStateOf(false) }
     BackHandler(onBack = leave)
 
     Box(Modifier.fillMaxSize().table())
@@ -93,7 +106,7 @@ fun GameScreen(
             alarm != null -> DiceBroken(alarm, onLeave)
             outside -> Joining(controller, status, onLeave)
             !begun -> Lobby(controller, status, ticket, onShare, onCopy, leave)
-            else -> Table(controller, status, leave)
+            else -> Table(controller, status, leave, leaving, onLeft = onLeave)
         }
     }
 
@@ -113,13 +126,34 @@ fun GameScreen(
             no = "Stay",
             onAnswer = { yes ->
                 confirmLeave = false
-                if (yes) onLeave()
+                // The cloth is rolled up first, if there is one on the table.
+                if (yes) if (begun && !ended) leaving = true else onLeave()
             },
         )
     }
 }
 
+/** Android 11 and newer have a feeling for good news and one for bad. Older phones get the nearest thing. */
+private fun constant(feel: Feel): Int = when (feel) {
+    Feel.LANDED -> HapticFeedbackConstants.CLOCK_TICK
+    Feel.CAPTURED -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+    Feel.HOME -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+    Feel.TURN -> HapticFeedbackConstants.CONTEXT_CLICK
+}
+
 // --------------------------------------------------------- over the board
+
+/** Words sewn onto whatever is behind them, no wider than [room] pixels. */
+@Composable
+internal fun Stitched(text: String, size: TextUnit, room: Float, colour: Int, strength: Float = 1f) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val px = density.run { size.toPx() }
+    val image by produceState<ImageBitmap?>(null, text, px, room, colour) {
+        value = Studio.words(text, ResourcesCompat.getFont(context, R.font.khand_bold) ?: Typeface.DEFAULT_BOLD, px, room, colour)
+    }
+    image?.let { Image(it, text, Modifier.size(density.run { it.width.toDp() }, density.run { it.height.toDp() }).alpha(strength)) }
+}
 
 /** A player's own piece, wherever they are listed. */
 @Composable
@@ -127,51 +161,6 @@ internal fun Mark(seat: Int, faded: Boolean = false, size: Dp = 28.dp) {
     val px = LocalDensity.current.run { size.roundToPx() }
     val image by produceState<ImageBitmap?>(null, seat, px) { value = Studio.piece(seat, px) }
     Box(Modifier.size(size).alpha(if (faded) 0.45f else 1f)) { image?.let { Image(it, null, Modifier.size(size)) } }
-}
-
-@Composable
-internal fun Result(controller: GameController, onLeave: () -> Unit) {
-    controller.revision
-    val session = controller.session
-    val state = session.state ?: return
-    val me = session.mySeat
-    val order = (0 until SEATS).filter { state.place[it] > 0 }.sortedBy { state.place[it] }
-    val winner = order.first()
-    val stillHere = order.filter { !state.left[it] }
-    Column(
-        Modifier
-            .widthIn(max = 320.dp)
-            .fillMaxWidth(0.86f)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Ink.TableDeep.copy(alpha = 0.97f))
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-    ) {
-        Text(if (winner == me) "You win" else "${session.nameOf(winner)} wins", style = Type.Heading, color = Ink.Ivory)
-        Spacer(Modifier.height(8.dp))
-        for (seat in order) {
-            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(ordinal(state.place[seat]), style = Type.Name, color = Ink.Quiet, modifier = Modifier.width(44.dp))
-                Mark(seat, state.left[seat])
-                Spacer(Modifier.width(10.dp))
-                Text(if (seat == me) "You" else session.nameOf(seat), style = Type.Name, color = Ink.Ivory, modifier = Modifier.weight(1f))
-                val word = when {
-                    state.left[seat] -> "Left"
-                    seat in session.again -> "Ready"
-                    me != null && !session.isHere(seat) -> "Away"
-                    else -> ""
-                }
-                Text(word, style = Type.Small, color = Ink.Quiet)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        val asked = controller.guest?.wantsAgain ?: (me != null && me in session.again)
-        when {
-            stillHere.size < 2 -> Text("Nobody is left to play again with.", style = Type.Body, color = Ink.Quiet)
-            asked -> Text("Waiting for the others to agree.", style = Type.Body, color = Ink.Ivory)
-            else -> MainButton("Play again", session::askAgain, enabled = me == null || isUp(controller))
-        }
-        LinkButton("Leave game", onLeave)
-    }
 }
 
 internal fun isUp(controller: GameController): Boolean =
@@ -214,14 +203,29 @@ internal fun Details(controller: GameController, onRemove: (Int) -> Unit) {
 
 // ----------------------------------------------- before and after the game
 
+/** A page of words on the table: one way back, a heading, and what there is to say. */
 @Composable
-private fun Page(back: String, onBack: () -> Unit, title: String, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp)) {
-        LinkButton(back, onBack)
-        Spacer(Modifier.height(12.dp))
-        Text(title, style = Type.Heading, color = Ink.Ivory)
-        Spacer(Modifier.height(12.dp))
-        content()
+internal fun Page(back: String, onBack: () -> Unit, title: String, content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize().table())
+    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 560.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 4.dp)) {
+            LinkButton(back, onBack)
+            Spacer(Modifier.height(10.dp))
+            Text(title, style = Type.Heading, color = Ink.Ivory, modifier = Modifier.semantics { heading() })
+            Spacer(Modifier.height(8.dp))
+            content()
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+/** News that ends or stops a game, on a label so that it is not missed. */
+@Composable
+private fun News(text: String, then: String? = null) = Column(Modifier.fillMaxWidth().patch(Dye.KORA, Ink.Ivory, corner = 6.dp, inset = 7.dp).padding(horizontal = 22.dp, vertical = 20.dp)) {
+    Text(text, style = Type.Body, color = Ink.Iron)
+    if (then != null) {
+        Spacer(Modifier.height(10.dp))
+        Text(then, style = Type.Body, color = Ink.Iron)
     }
 }
 
@@ -236,20 +240,25 @@ private fun TurnedAway(why: Refusal, onClose: () -> Unit) {
         Refusal.REMOVED -> "You are out of this game" to "You left it, or the host removed you, so there is no way back in."
         Refusal.HOST_LEFT -> "The game has ended" to "The player who made the game left, and their phone ran the table."
     }
-    Page("Home", onClose, title) { Text(text, style = Type.Body, color = Ink.Quiet) }
+    Page("Home", onClose, title) {
+        Spacer(Modifier.height(10.dp))
+        News(text)
+        Spacer(Modifier.height(20.dp))
+        MainButton("Back to the start", onClose)
+    }
 }
 
 @Composable
 private fun DiceBroken(what: String, onClose: () -> Unit) {
     Page("Leave", onClose, "The dice check failed") {
-        Text(what, style = Type.Body, color = Ink.Alert)
-        Spacer(Modifier.height(12.dp))
-        Text(
+        Spacer(Modifier.height(10.dp))
+        News(
+            what,
             "Every roll is made by two phones and checked by all of them. This one does not add up, " +
                 "so this phone has stopped playing. Someone at the table may be using a changed copy of the app.",
-            style = Type.Body,
-            color = Ink.Quiet,
         )
+        Spacer(Modifier.height(20.dp))
+        MainButton("Leave game", onClose)
     }
 }
 
@@ -262,81 +271,63 @@ private fun Lobby(
     onCopy: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    controller.revision
     val host = controller.host
-    val players = controller.session.players
+    val players = watch(controller) { it.session.players }
+    val up = watch(controller, ::isUp)
+    val stalled = watch(controller) { it.stalled }
+    val clash = watch(controller) { it.host?.versionClash }
+    val ready = watch(controller) { it.host?.canStart == true }
     var copied by remember { mutableStateOf(false) }
     Page(if (host != null) "Close this game" else "Leave", onClose, if (host != null) "Invite your friends" else "You are in") {
         val failed = status as? Status.Failed
-        when {
-            host == null -> Text(
-                if (isUp(controller)) "The game starts when ${players.firstOrNull()?.name ?: "the host"} says so."
-                else "Lost touch with the table. Trying to get back.",
-                style = Type.Body,
-                color = if (isUp(controller)) Ink.Quiet else Ink.Alert,
-            )
-            failed != null -> {
-                Text("Could not get an invite. ${failed.reason}", style = Type.Body, color = Ink.Alert)
-                Spacer(Modifier.height(20.dp))
-                MainButton("Try again", controller::retry)
-            }
-            ticket == null -> Text(
-                if (controller.stalled) "Still getting your invite ready. Check that this phone is online."
-                else "Getting your invite ready.",
-                style = Type.Body,
-                color = Ink.Quiet,
-            )
-            else -> {
-                Text(
-                    "Send the invite through any chat app, then come back here. Friends can only join while this screen is open.",
-                    style = Type.Body,
-                    color = Ink.Quiet,
-                )
-                Spacer(Modifier.height(20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OtherButton("Share invite", onClick = { onShare(ticket) }, modifier = Modifier.weight(1f))
-                    OtherButton(if (copied) "Copied" else "Copy", onClick = {
-                        onCopy(ticket)
-                        copied = true
-                    }, modifier = Modifier.weight(1f))
-                }
-            }
-        }
-
-        Spacer(Modifier.height(28.dp))
-        Text("At the table", style = Type.Name, color = Ink.Ivory)
-        Spacer(Modifier.height(8.dp))
-        for (i in 0 until SEATS) {
-            val p = players.getOrNull(i)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (p != null) Ink.TableLift else Ink.TableDeep)
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
-            ) {
-                Text(p?.name ?: "Free seat", style = Type.Name, color = if (p != null) Ink.Ivory else Ink.Quiet, modifier = Modifier.weight(1f))
-                if (p != null) {
-                    Text(
-                        if (i == 0) "Made the game" else if (p.here) "Here" else "Away",
-                        style = Type.Small,
-                        color = if (p.here || i == 0) Ink.Quiet else Ink.Alert,
-                    )
-                }
-            }
-        }
-        host?.versionClash?.let {
+        Text(
+            when {
+                host == null && up -> "The game starts when ${players.firstOrNull()?.name ?: "the host"} says so."
+                host == null -> "Lost touch with the table. Trying to get back."
+                failed != null -> "Could not get an invite. ${failed.reason}"
+                ticket == null && stalled -> "Still getting your invite ready. Check that this phone is online."
+                ticket == null -> "Getting your invite ready."
+                else -> "Send the invite through any chat app, then come back here. Friends can only join while this screen is open."
+            },
+            style = Type.Body,
+            color = if (host == null && !up || failed != null) Ink.Alert else Ink.Quiet,
+        )
+        Spacer(Modifier.height(16.dp))
+        Names(players)
+        clash?.let {
             Spacer(Modifier.height(10.dp))
-            Text("$it could not join: their version of the app is different from yours.", style = Type.Small, color = Ink.Alert)
+            Text("$it could not join: their version of the app is different from yours.", style = Type.Body, color = Ink.Alert)
         }
         if (host != null) {
-            Spacer(Modifier.height(20.dp))
-            MainButton("Start game", onClick = { host.start() }, enabled = host.canStart)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(18.dp))
+            val share = { if (ticket != null) onShare(ticket) }
+            val copy = {
+                if (ticket != null) {
+                    onCopy(ticket)
+                    copied = true
+                }
+            }
+            when {
+                failed != null -> MainButton("Try again", controller::retry)
+                // Until somebody is here, sending the invite is the only thing worth doing.
+                !ready -> {
+                    MainButton("Share invite", share, enabled = ticket != null)
+                    Spacer(Modifier.height(12.dp))
+                    OtherButton(if (copied) "Copied" else "Copy", copy, enabled = ticket != null)
+                }
+                else -> {
+                    MainButton("Start game", onClick = { host.start() })
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OtherButton("Share invite", share, Modifier.weight(1f), enabled = ticket != null)
+                        OtherButton(if (copied) "Copied" else "Copy", copy, Modifier.weight(1f), enabled = ticket != null)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             Text(
                 when {
-                    !host.canStart -> "You need at least one friend to start."
+                    !ready -> "You need at least one friend to start."
                     players.any { !it.here } -> "Anyone who is away when you start is left out."
                     players.size < SEATS -> "Nobody can join once the game has started."
                     else -> "The table is full."
@@ -348,25 +339,71 @@ private fun Lobby(
     }
 }
 
+/**
+ * The end of the cloth, still mostly rolled up, with the name of everyone who
+ * has come sewn to it. Colours are only given out at the start, so names here
+ * are in plain thread.
+ */
+@Composable
+private fun Names(players: List<Player>) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val density = LocalDensity.current
+    val across = maxWidth
+    val cell = density.run { across.toPx() } / 15f
+    val row = max(46.dp, density.run { Type.Status.lineHeight.toDp() } + 22.dp)
+    val top = density.run { (cell * 1.5f).toDp() }
+    val high = top + row * SEATS + density.run { (cell * 3.5f).toDp() }
+    val w = density.run { maxWidth.roundToPx() }
+    val h = density.run { high.roundToPx() }
+    val cloth by produceState<ImageBitmap?>(null, w, h) { value = Studio.runner(w, h, cell) }
+    val kit by rememberKit(cell)
+    Canvas(Modifier.fillMaxWidth().height(high)) {
+        cloth?.let { drawImage(it) }
+        kit?.roll?.let { if (cloth != null) drawImage(it, dstOffset = IntOffset(0, (-cell * 0.4f).toInt()), dstSize = IntSize(size.width.toInt(), (cell * 2.4f).toInt())) }
+    }
+    Column(Modifier.fillMaxWidth().padding(top = top, start = 34.dp, end = 34.dp)) {
+        for (i in 0 until SEATS) {
+            val p = players.getOrNull(i)
+            Row(
+                Modifier.fillMaxWidth().height(row).drawBehind { if (p == null) tacked(Ink.Iron.copy(alpha = 0.30f), size.height * 0.80f, 0f, size.width * 0.40f, 1.5.dp.toPx()) }
+                    .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (p == null) {
+                    Text("Free seat", style = Type.Status, color = Ink.Iron.copy(alpha = 0.75f), modifier = Modifier.weight(1f))
+                } else {
+                    Box(Modifier.weight(1f)) { Stitched(p.name, Type.Name.fontSize * 1.15f, density.run { (across * 0.52f).toPx() }, Dye.IRON, if (p.here) 1f else 0.45f) }
+                    Text(if (i == 0) "Made the game" else if (p.here) "Here" else "Away", style = Type.Status, color = Ink.Iron)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Joining(controller: GameController, status: Status, onClose: () -> Unit) {
-    controller.revision
     val failed = status as? Status.Failed
     Page("Cancel", onClose, if (failed != null) "Could not join" else "Joining the game") {
+        val stalled = watch(controller) { it.stalled }
         Text(
             when {
                 failed != null -> failed.reason
-                controller.stalled ->
+                stalled ->
                     "Still trying. Make sure your friend has the game open and that both phones are online. " +
                         "If the invite is an old one, ask for a new one."
                 else -> "Finding your friend's phone. This usually takes a few seconds."
             },
             style = Type.Body,
-            color = if (failed != null || controller.stalled) Ink.Alert else Ink.Quiet,
+            color = if (failed != null || stalled) Ink.Alert else Ink.Quiet,
         )
         if (failed != null) {
             Spacer(Modifier.height(20.dp))
             MainButton("Try again", controller::retry)
+        }
+        // The cloth is on its way: rolled up, waiting to be laid out.
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 56.dp)) {
+            val cell = LocalDensity.current.run { maxWidth.toPx() } / 17.3f
+            val kit by rememberKit(cell)
+            Canvas(Modifier.fillMaxWidth().height(LocalDensity.current.run { (cell * 3).toDp() })) { kit?.let { drawImage(it.roll) } }
         }
     }
 }

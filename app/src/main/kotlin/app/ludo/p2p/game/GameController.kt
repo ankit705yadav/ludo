@@ -6,10 +6,12 @@ import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.ludo.p2p.audio.Sfx
 import app.ludo.p2p.data.IdentityStore
@@ -44,6 +46,9 @@ import kotlin.random.Random
 class TestScript(val stopAt: Int, val players: Int, seed: Long) {
     val rng = Rng(seed)
 }
+
+/** Things worth a touch of the vibrator, each unlike the others. */
+enum class Feel { LANDED, CAPTURED, HOME, TURN }
 
 /** Something a player said, or a [face] they pulled, shown over their corner for [left] more nanoseconds. */
 class Bubble(val text: String, val face: Face?, var left: Long)
@@ -101,7 +106,28 @@ class GameController(
         }
     }
 
-    val stage = Stage { sound, rate -> if (foreground) sfx.play(sound, rate = rate) }
+    val stage = Stage { sound, rate ->
+        if (foreground) {
+            sfx.play(sound, rate = rate)
+            when (sound) {
+                Sfx.Sound.LAND -> feel(Feel.LANDED)
+                Sfx.Sound.CAPTURE -> feel(Feel.CAPTURED)
+                Sfx.Sound.HOME -> feel(Feel.HOME)
+                else -> {}
+            }
+        }
+    }
+
+    /** Something to be felt in the hand, with a number so that the same thing twice is felt twice. */
+    var touch by mutableStateOf<Pair<Int, Feel>?>(null)
+        private set
+
+    private fun feel(what: Feel) {
+        touch = ((touch?.first ?: 0) + 1) to what
+    }
+
+    /** The cloth has been unrolled for this match. One that is being picked up again is already lying there. */
+    var laid by mutableStateOf(resumed != null || shown != null)
 
     /** What moves around the pieces, for the eye alone. */
     val scene = Scene(stage)
@@ -112,10 +138,6 @@ class GameController(
 
     /** Changes whenever the text around the board may need to. */
     var revision by mutableIntStateOf(0)
-        private set
-
-    /** A buzz is due because the turn just came to the local player. */
-    var turnPulse by mutableIntStateOf(0)
         private set
 
     /** Trying to connect for long enough that the player should be told why. */
@@ -169,6 +191,7 @@ class GameController(
     fun foreground() {
         if (closed || foreground) return
         foreground = true
+        stage.calm = Settings.Global.getFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         handler.removeCallbacks(letGo)
         // Asleep for longer than the grace period: the timer that should have
         // let go never ran, and the connection has gone stale. Start clean.
@@ -259,7 +282,7 @@ class GameController(
     }
 
     override fun onSaid(line: ChatLine) {
-        // What is read in the chat need not be said again over the board.
+        // What is read in the chat need not be said again over the cloth.
         if (!chatIsOpen) bubbles[line.seat] = Bubble(line.text, null, WORDS_NANOS)
         if (line.seat != session.mySeat) {
             if (!chatIsOpen) unread++
@@ -303,6 +326,9 @@ class GameController(
             return if (stage.isIdle && !stage.tumbling || shown == NOBODY) s.toMove else shown
         }
 
+    /** Whoever took first place in this game, or NOBODY. */
+    private val winner: Int get() = session.state?.place?.indexOf(1) ?: NOBODY
+
     /** Whether a seat is on the near side of the phone, where [viewSeat] sits. */
     fun isNear(seat: Int): Boolean = seat == NOBODY || (seat - viewSeat + SEATS) % SEATS in listOf(0, 3)
 
@@ -330,7 +356,7 @@ class GameController(
         stage.onFrame(elapsed)
         val over = stage.isIdle && session.state?.isOver == true
         val holder = if (over) NOBODY else dieHolder
-        val jumped = scene.follow(elapsed, holder, isNear(holder))
+        val jumped = scene.follow(elapsed, holder, isNear(holder), winner)
         ageBubbles(elapsed)
         if (!still || jumped || scene.isMoving) tick++
         if (stage.isIdle != wasIdle || stage.note !== shownNote || stage.dieSeat != shownSeat) {
@@ -369,7 +395,7 @@ class GameController(
         if (mode == Mode.LOCAL || !stage.isIdle || s.phase != Phase.ROLL || !session.isMyTurn()) return
         // Once per turn, not for every extra roll in it.
         val turn = s.seq
-        if (buzzedFor < 0) turnPulse++
+        if (buzzedFor < 0) feel(Feel.TURN)
         buzzedFor = turn
     }
 
