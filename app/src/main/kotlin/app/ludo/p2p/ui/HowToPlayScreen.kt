@@ -39,7 +39,7 @@ private val Rules = listOf<Triple<String, String, Lesson?>>(
         null,
     ),
     Triple("Talking", "React shows a face over your corner of everyone's board, and Chat sends a message. Only the players at the table see them, and they are not kept.", null),
-    Triple("Pass and play", "Lay the phone between you. The die goes to whoever's turn it is, and the far side is turned round for the players sitting there.", null),
+    Triple("Pass and play", "Lay the phone between you. Everyone has a die by their own corner, and the one whose turn it is lies in the light.", null),
     Triple("The dice", "Every roll is made by two phones together, half each, and checked by all of them. Nobody can choose a number or see one coming.", null),
 )
 

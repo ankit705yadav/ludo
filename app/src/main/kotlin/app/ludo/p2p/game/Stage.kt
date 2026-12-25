@@ -1,6 +1,7 @@
 package app.ludo.p2p.game
 
-import app.ludo.p2p.audio.Sfx.Sound
+import app.ludo.p2p.audio.Sound
+import app.ludo.p2p.audio.Synth
 import ludo.core.rules.Effect
 import ludo.core.rules.GameState
 import ludo.core.rules.HOME
@@ -82,7 +83,7 @@ class Stage(private val sound: (Sound, Float) -> Unit) {
         tumbling = true
         dieSeat = seat
         note = null
-        sound(Sound.RATTLE, 1f)
+        sound(Sound.SHAKE, 1f)
     }
 
     fun stopTumbling() {
@@ -97,10 +98,14 @@ class Stage(private val sound: (Sound, Float) -> Unit) {
                 die = e.die
                 dieSeat = e.seat
                 landing = 0f
-                sound(Sound.LAND, 1f)
+                // Otherwise it is heard when it is seen to touch the cloth: see Scene.
+                if (calm) sound(Sound.SETTLE, 1f)
             }, { landing = 1f })
             is Effect.RollVoid, is Effect.NoMove -> {
-                add(READ_NANOS, { note = e })
+                add(READ_NANOS, {
+                    note = e
+                    sound(Sound.NOTHING, 1f)
+                })
             }
             is Effect.Moved -> move(e)
             is Effect.Captured -> {
@@ -108,12 +113,12 @@ class Stage(private val sound: (Sound, Float) -> Unit) {
                 add(SWEEP_NANOS, {
                     note = e
                     flight = Flight(piece, e.from, YARD)
-                    sound(Sound.CAPTURE, 1f)
+                    sound(Sound.SNAP, 1f)
                 }, { settle(piece, YARD) })
             }
             is Effect.GotHome -> add(BEAT_NANOS, {
                 note = e
-                sound(Sound.HOME, 1f)
+                sound(Sound.PETAL, 1f)
             })
             is Effect.Placed -> add(BEAT_NANOS, {
                 note = e
@@ -146,19 +151,19 @@ class Stage(private val sound: (Sound, Float) -> Unit) {
     private fun move(e: Effect.Moved) {
         val piece = e.seat * TOKENS + e.token
         if (e.from == YARD) {
-            hop(piece, YARD, START)
+            hop(piece, YARD, START, 0)
         } else {
-            for (at in e.from until e.to) hop(piece, at, at + 1)
+            for (at in e.from until e.to) hop(piece, at, at + 1, at - e.from)
         }
     }
 
-    private fun hop(piece: Int, from: Int, to: Int) = add(HOP_NANOS, {
+    private fun hop(piece: Int, from: Int, to: Int, nth: Int) = add(HOP_NANOS, {
         note = null
         flight = Flight(piece, from, to)
     }, {
         settle(piece, to)
-        // Each step sounds a little higher, so a long run climbs.
-        if (to != HOME) sound(Sound.HOP, 0.9f + 0.03f * (to % 7))
+        // Each step is a note higher, so the ear can count the move.
+        if (from == YARD) sound(Sound.OUT, 1f) else if (to != HOME) sound(Sound.HOP, Synth.climb(nth))
     })
 
     private fun settle(piece: Int, at: Int) {

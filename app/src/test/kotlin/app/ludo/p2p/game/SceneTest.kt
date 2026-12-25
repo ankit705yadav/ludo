@@ -1,5 +1,6 @@
 package app.ludo.p2p.game
 
+import app.ludo.p2p.audio.Sound
 import ludo.core.match.Bot
 import ludo.core.match.Rng
 import ludo.core.rules.Effect
@@ -45,8 +46,9 @@ class SceneTest {
                     scene.follow(frame * 1_000_000, if (s.isOver && stage.isIdle) NOBODY else s.toMove, s.toMove in listOf(0, 3))
                     assertTrue("it comes to rest", ++frames < 4000)
                 }
-                if (stage.die in 1..6) assertEquals("burst $burst at $frame ms", stage.die, faceUp(scene.die))
-                assertEquals(0f, scene.die.z, 0f)
+                if (stage.die in 1..6 && stage.dieSeat != NOBODY) assertEquals("burst $burst at $frame ms", stage.die, faceUp(scene.dice[stage.dieSeat]))
+                for (d in scene.dice) assertEquals("each shows its own number", d.shows, faceUp(d))
+                for (d in scene.dice) assertEquals(0f, d.z, 0f)
                 assertEquals(if (s.isOver) NOBODY else s.toMove, scene.lit)
             }
         }
@@ -64,7 +66,7 @@ class SceneTest {
             stage.onFrame(16_000_000)
             scene.follow(16_000_000, 0, true)
             assertTrue(scene.isMoving)
-            assertTrue("it stays over its place", kotlin.math.abs(scene.die.x) < 2 && kotlin.math.abs(scene.die.y) < 2)
+            assertTrue("it stays over its place", kotlin.math.abs(scene.dice[0].x) < 2 && kotlin.math.abs(scene.dice[0].y) < 2)
         }
         stage.play(listOf(Effect.Rolled(0, 5), Effect.NoMove(0)), s)
         repeat(200) {
@@ -72,7 +74,29 @@ class SceneTest {
             scene.follow(16_000_000, 0, true)
         }
         assertFalse(scene.isMoving)
-        assertEquals(5, faceUp(scene.die))
+        assertEquals(5, faceUp(scene.dice[0]))
+    }
+
+    @Test
+    fun aRollIsHeardWhenItIsSeen() {
+        val heard = ArrayList<Pair<Sound, Float>>()
+        val stage = Stage { sound, _ -> heard += sound to 1f }
+        val scene = Scene(stage) { sound, volume -> heard += sound to volume }
+        val s = Rules.newMatch(1L, Rules.seatsFor(4))
+        stage.jumpTo(s)
+        scene.follow(0, 0, true)
+        stage.play(listOf(Effect.RollBegan(0), Effect.Rolled(0, 4), Effect.Moved(0, 0, 3, 7)), s)
+        while (!stage.isIdle || scene.isMoving) {
+            stage.onFrame(16_000_000)
+            scene.follow(16_000_000, 0, true)
+        }
+        assertEquals("shaken first", Sound.SHAKE, heard.first().first)
+        val knocks = heard.filter { it.first == Sound.KNOCK }
+        assertTrue("${knocks.size} knocks", knocks.isNotEmpty())
+        assertEquals("each softer than the last", knocks.sortedByDescending { it.second }, knocks)
+        assertEquals("it settles once", 1, heard.count { it.first == Sound.SETTLE })
+        assertEquals("and the ear can count the move", 4, heard.count { it.first == Sound.HOP })
+        assertTrue(heard.indexOfFirst { it.first == Sound.SETTLE } < heard.indexOfFirst { it.first == Sound.HOP })
     }
 
     @Test

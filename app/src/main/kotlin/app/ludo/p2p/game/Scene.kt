@@ -1,23 +1,29 @@
 package app.ludo.p2p.game
 
-import app.ludo.p2p.look.ease
+import app.ludo.p2p.audio.Sound
 import ludo.core.rules.HOME
 import ludo.core.rules.NOBODY
 import ludo.core.rules.SEATS
 import ludo.core.rules.TOKENS
 import ludo.core.rules.YARD
+import kotlin.math.max
+import kotlin.math.min
 
 /** One step of a move, sewn onto the cloth behind the piece. */
 class Hop(val seat: Int, val from: Int, val to: Int)
 
 /**
  * Everything on the cloth that moves for the eye alone: the light, the thread
- * behind a moving piece, the die in the air. It watches [Stage] and is never
+ * behind a moving piece, the dice in the air. It watches [Stage] and is never
  * waited for, so nothing here can slow a game down, and when the stage jumps
  * it lets go of everything at once.
  */
-class Scene(private val stage: Stage) {
-    val die = DieMotion()
+class Scene(private val stage: Stage, private val sound: (Sound, Float) -> Unit = { _, _ -> }) {
+    /** Everybody has a die of their own, which lies by their corner and shows what they last rolled. */
+    val dice = List(SEATS) { DieMotion() }
+
+    /** How far each die is brought forward, 0 to 1: only the one whose turn it is matters. */
+    val forward = FloatArray(SEATS)
 
     /** The thread behind the piece that moved last. It is pulled out when the next roll begins. */
     val trail = ArrayList<Hop>()
@@ -55,20 +61,13 @@ class Scene(private val stage: Stage) {
     var lightShift = 1f
         private set
 
-    /** Which end of the cloth the die lies at: 0 at the top, 1 at the bottom. */
-    var dieAt = 1f
-        private set
-    private var dieGoal = 1f
-    private var dieStart = 1f
-    private var dieGone = 1f
-
     private var jumps = -1
     private var wasTumbling = false
     private var wasLanding = 1f
     private var flight: Stage.Flight? = null
     private var tosses = 0
 
-    val isMoving: Boolean get() = lightShift < 1f || dieGone < 1f || die.isMoving || pulling || settled < 1f || hem < 1f || petal.any { it < 1f }
+    val isMoving: Boolean get() = lightShift < 1f || dice.any { it.isMoving } || forward.indices.any { forward[it] != goal(it) } || pulling || settled < 1f || hem < 1f || petal.any { it < 1f }
 
     /**
      * [holder] is the seat the die is with, or NOBODY to light the whole cloth.
@@ -94,9 +93,13 @@ class Scene(private val stage: Stage) {
             lit = holder
             litFrom = holder
             lightShift = 1f
-            settleDie(near)
-            die.lie(if (stage.die in 1..6) stage.die else 1)
-            if (stage.tumbling && !stage.calm) die.toss(++tosses, if (near) 1f else -1f)
+            for (seat in 0 until SEATS) forward[seat] = goal(seat)
+            for (d in dice) d.lie(d.shows)
+            val roller = stage.dieSeat
+            if (roller != NOBODY) {
+                if (stage.die in 1..6) dice[roller].lie(stage.die)
+                if (stage.tumbling && !stage.calm) dice[roller].toss(++tosses, if (near) 1f else -1f)
+            }
         }
 
         if (holder != lit) {
@@ -106,31 +109,32 @@ class Scene(private val stage: Stage) {
         }
         if (lightShift < 1f) lightShift = (lightShift + seconds / LIGHT_SECONDS).coerceAtMost(1f)
 
-        val goal = if (near) 1f else 0f
-        if (goal != dieGoal) {
-            dieGoal = goal
-            dieStart = dieAt
-            dieGone = 0f
+        for (seat in 0 until SEATS) {
+            val goal = goal(seat)
+            forward[seat] = if (forward[seat] < goal) min(goal, forward[seat] + seconds / LIGHT_SECONDS) else max(goal, forward[seat] - seconds / LIGHT_SECONDS)
         }
+
+        val roller = stage.dieSeat
+        val die = if (roller == NOBODY) null else dice[roller]
         if (stage.tumbling && !wasTumbling) {
-            // Whoever rolls picks it up first, so it is on their side whatever it was doing.
-            settleDie(near)
-            if (!stage.calm) die.toss(++tosses, if (near) 1f else -1f)
+            if (!stage.calm) die?.toss(++tosses, if (near) 1f else -1f)
             pulling = trail.isNotEmpty()
             pulled = 0f
         }
-        if (dieGone < 1f) {
-            dieGone = (dieGone + seconds / PASS_SECONDS).coerceAtMost(1f)
-            dieAt = dieStart + (dieGoal - dieStart) * ease(dieGone)
+        if (die != null) {
+            if (stage.landing < 1f && (wasLanding >= 1f || stage.landing < wasLanding) && stage.die in 1..6) die.land(stage.die)
+            // A roll that will never land, because its player left.
+            if (wasTumbling && !stage.tumbling && stage.landing >= 1f && die.isMoving) die.lie(if (stage.die in 1..6) stage.die else 1)
+            // The whole roll went by between two frames.
+            if (!stage.tumbling && !die.isMoving && stage.die in 1..6 && die.shows != stage.die) die.lie(stage.die)
         }
-        if (stage.landing < 1f && (wasLanding >= 1f || stage.landing < wasLanding) && stage.die in 1..6) die.land(stage.die)
-        // A roll that will never land: its player left.
-        if (wasTumbling && !stage.tumbling && stage.landing >= 1f && die.isMoving) die.lie(if (stage.die in 1..6) stage.die else 1)
-        // The whole roll went by between two frames.
-        if (!stage.tumbling && !die.isMoving && stage.die in 1..6 && die.shows != stage.die) die.lie(stage.die)
+        // Nobody else's can still be in the air.
+        for (seat in 0 until SEATS) if (seat != roller && dice[seat].isMoving) dice[seat].lie(dice[seat].shows)
         wasTumbling = stage.tumbling
         wasLanding = stage.landing
-        die.step(seconds, stage.landing)
+        die?.step(seconds, stage.landing)
+        if (die != null && die.knock > 0f) sound(Sound.KNOCK, die.knock)
+        if (die != null && die.settled) sound(Sound.SETTLE, 1f)
 
         val f = stage.flight
         if (f !== flight) {
@@ -175,15 +179,10 @@ class Scene(private val stage: Stage) {
 
     private fun homeCount(seat: Int) = (0 until TOKENS).count { stage.shown[seat * TOKENS + it] == HOME }
 
-    private fun settleDie(near: Boolean) {
-        dieGoal = if (near) 1f else 0f
-        dieAt = dieGoal
-        dieGone = 1f
-    }
+    private fun goal(seat: Int) = if (seat == lit) 1f else 0f
 
     private companion object {
         const val LIGHT_SECONDS = 0.45f
-        const val PASS_SECONDS = 0.36f
         const val PULL_SECONDS = 0.30f
         const val SETTLE_SECONDS = 0.70f
         const val PETAL_SECONDS = 0.75f

@@ -72,7 +72,7 @@ fun HomeScreen(
         if (counting) {
             Text("How many players?", style = Type.Heading, color = Ink.Ivory, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(4.dp))
-            Text("Lay the phone between you. The die goes to whoever's turn it is.", style = Type.Body, color = Ink.Quiet)
+            Text("Lay the phone between you. Everyone has a die by their own corner.", style = Type.Body, color = Ink.Quiet)
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (n in 2..4) {

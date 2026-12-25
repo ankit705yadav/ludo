@@ -149,8 +149,8 @@ class Fabric(val w: Int, val h: Int, val cell: Float, private val seed: Int) {
 
     // ------------------------------------------------------------ the thread
 
-    /** One stitch. It rises out of the cloth, lies on it, and goes back in, and its strands are twisted. */
-    fun stitch(ax: Float, ay: Float, bx: Float, by: Float, width: Float, colour: Tint, shine: Float = 0.35f, tone: Float = 1f) {
+    /** One stitch. It rises out of the cloth, lies on it, and goes back in, and its strands are twisted. [rise] below 1 pulls it down tight. */
+    fun stitch(ax: Float, ay: Float, bx: Float, by: Float, width: Float, colour: Tint, shine: Float = 0.35f, tone: Float = 1f, rise: Float = 1f) {
         val dx = bx - ax
         val dy = by - ay
         val length = sqrt(dx * dx + dy * dy)
@@ -182,7 +182,7 @@ class Fabric(val w: Int, val h: Int, val cell: Float, private val seed: Int) {
             val e = (d / half).coerceAtMost(1f)
             val round = sqrt(1f - e * e)
             val dive = min(1f, (min(along, length - along) + half * 0.4f) / (half * 2.2f)).coerceAtLeast(0f)
-            val height = base + half * (0.35f + 1.05f * round) * (0.45f + 0.55f * dive)
+            val height = base + rise * half * (0.35f + 1.05f * round) * (0.45f + 0.55f * dive)
             if (height < z[i] - half * 0.6f) continue
             val twist = sin((along + off * 1.15f) * strands)
             val t = tone * (1f + 0.09f * twist) * (0.80f + 0.20f * round)
@@ -192,7 +192,7 @@ class Fabric(val w: Int, val h: Int, val cell: Float, private val seed: Int) {
             a[i] = max(a[i], cover)
             bare[i] *= 1 - cover
             sheen[i] += (shine - sheen[i]) * cover
-            z[i] += (height + 0.10f * half * twist - z[i]) * cover
+            z[i] += (height + 0.10f * half * twist * rise - z[i]) * cover
         }
     }
 

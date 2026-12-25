@@ -215,7 +215,7 @@ object Showcase {
         others[0].react(Face.LAUGH)
         others[1].react(Face.WOW)
         others[2].react(Face.CRY)
-        mine.react(Face.CLAP)
+        mine.react(Face.PLEASE)
     }
 
     private val handler = Handler(Looper.getMainLooper())

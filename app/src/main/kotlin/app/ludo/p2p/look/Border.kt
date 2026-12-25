@@ -7,8 +7,9 @@ import kotlin.math.sin
 /**
  * The embroidery along the two ends of the cloth. Which figures, in what order
  * and in which threads all follow from [seed], so every phone at the table
- * sews the same border and no two matches look alike. It is white and brown
- * thread on brown cloth: there to be found, never to be mistaken for a piece.
+ * sews the same border and no two matches look alike. It is pale
+ * thread on plain cloth with room left round it: there to be found, and never
+ * to be mistaken for a piece.
  */
 class Border(seed: Long) {
     private val chance = Chance(seed)
@@ -16,14 +17,14 @@ class Border(seed: Long) {
     private val between = Between.entries[chance.below(Between.entries.size)]
     private val pairs = chance.next() < 0.5f
     private val main = Tint(Dye.IVORY)
-    private val second = if (chance.next() < 0.5f) Tint(Dye.IRON).mix(Tint(Dye.KORA), 0.25f) else Tint(Dye.TWINE).mix(Tint(Dye.IRON), 0.25f)
+    private val second = if (chance.next() < 0.5f) Tint(Dye.TWINE).mix(Tint(Dye.IRON), 0.18f) else Tint(Dye.TWINE).mix(Tint(Dye.KORA), 0.35f)
     private val swap = chance.next() < 0.3f
 
     /** What this border is made of, for anyone who wants to compare two. */
     val words: String get() = "$figure $between ${if (pairs) "facing" else "following"} ${if (swap) "dark" else "white"} ${second.r}"
 
-    private enum class Figure { FISH, BIRD, DIAMOND, FLOWER, PEACOCK, TREE }
-    private enum class Between { VINE, WAVE, LADDER, BUDS }
+    private enum class Figure { FISH, BIRD, LOTUS, FLOWER, PEACOCK, TREE }
+    private enum class Between { KNOT, SPRIG, DIAMOND, DOTS, WAVE }
 
     /** Sew one strip, [wide] by [high] pixels, centred at ([x], [y]), the right way up from [turn]. */
     fun sew(f: Fabric, x: Float, y: Float, wide: Float, high: Float, turn: Float, thread: Float) {
@@ -32,16 +33,12 @@ class Border(seed: Long) {
         val lead = if (swap) second else main
         val other = if (swap) main else second
         if (high < thread * 9) {
-            // No room for figures: two plain lines and the buds between them.
-            n.running(8, lead, curve = straight(-half, -0.32f, half, -0.32f))
-            n.running(8, lead, curve = straight(-half, 0.32f, half, 0.32f))
+            // No room for figures: one plain line.
+            n.running(8, lead, curve = straight(-half, 0f, half, 0f))
             return
         }
-        n.stem(60, other, 0.8f, straight(-half, -0.47f, half, -0.47f))
-        n.stem(60, other, 0.8f, straight(-half, 0.47f, half, 0.47f))
-
         // An odd number of figures, so one stands in the middle, with the filling in the gaps.
-        val each = 2.05f
+        val each = 3.1f
         val count = max(3, ((2 * half) / each).toInt() or 1)
         val step = 2 * half / count
         for (i in 0 until count) {
@@ -49,7 +46,7 @@ class Border(seed: Long) {
             val side = if (pairs && u != 0f) (if (u < 0) 1f else -1f) else 1f
             fun at(du: Float) = Needle(f, px(x, u + du, high, turn), py(y, u + du, high, turn), high, turn, side, thread, Chance(i + 9L))
             figure(at(0f), figure, lead, other)
-            if (i < count - 1) between(Needle(f, px(x, u + step / 2, high, turn), py(y, u + step / 2, high, turn), high, turn, 1f, thread, Chance(i + 77L)), step - 1.34f, lead, other)
+            if (i < count - 1) between(Needle(f, px(x, u + step / 2, high, turn), py(y, u + step / 2, high, turn), high, turn, 1f, thread, Chance(i + 77L)), lead, other)
         }
     }
 
@@ -76,14 +73,13 @@ class Border(seed: Long) {
             n.line(0.06f, 0.26f, 0.06f, 0.42f, b, 0.8f)
             n.knot(-0.38f, -0.25f, b, 0.75f)
         }
-        Figure.DIAMOND -> {
-            n.leaf(0f, -0.38f, 0f, 0.38f, 0.25f, a, fat = 0.5f, slant = 0f)
-            for (k in listOf(-1f, 1f)) {
-                n.leaf(0.32f * k, 0f, 0.62f * k, 0f, 0.09f, b)
-                n.leaf(0.26f * k, -0.20f, 0.46f * k, -0.38f, 0.06f, a)
-                n.leaf(0.26f * k, 0.20f, 0.46f * k, 0.38f, 0.06f, a)
+        Figure.LOTUS -> {
+            for (k in listOf(-2, 2, -1, 1, 0)) {
+                val t = k * 0.52f
+                val long = 0.62f - 0.05f * kotlin.math.abs(k)
+                n.leaf(sin(t) * 0.08f, 0.30f - kotlin.math.cos(t) * 0.08f, sin(t) * long, 0.30f - kotlin.math.cos(t) * long, 0.105f, if (k % 2 == 0) a else b, fat = 0.62f, slant = 0.15f)
             }
-            n.knot(0f, 0f, b, 1.3f)
+            n.stem(14, b, 0.9f) { t -> (-0.34f + 0.68f * t) to (0.34f + 0.05f * sin(t * PI).toFloat()) }
         }
         Figure.FLOWER -> {
             for (k in 0 until 8) {
@@ -121,31 +117,14 @@ class Border(seed: Long) {
         }
     }
 
-    private fun between(n: Needle, room: Float, a: Tint, b: Tint) {
-        val r = room / 2
-        if (r < 0.12f) return
-        when (between) {
-            Between.VINE -> {
-                n.stem(24, b, 0.9f) { t -> (-r + 2 * r * t) to (0.17f * sin(t * 2 * PI).toFloat()) }
-                n.leaf(-r * 0.5f, 0.12f, -r * 0.2f, -0.24f, 0.07f, a)
-                n.leaf(r * 0.5f, -0.12f, r * 0.2f, 0.24f, 0.07f, a)
-            }
-            Between.WAVE -> for (k in -1..1) n.stem(18, if (k == 0) a else b, 0.8f) { t -> (-r + 2 * r * t) to (k * 0.20f + 0.07f * sin(t * 4 * PI).toFloat()) }
-            Between.LADDER -> {
-                val c = max(2, (room / 0.16f).toInt())
-                for (k in 0..c) {
-                    val u = -r + room * k / c
-                    n.line(u, -0.20f, u, 0.20f, if (k % 2 == 0) a else b, 0.9f)
-                }
-            }
-            Between.BUDS -> {
-                val c = max(1, (room / 0.34f).toInt())
-                for (k in 0 until c) {
-                    val u = -r + room * (k + 0.5f) / c
-                    n.leaf(u, 0.20f, u, -0.12f, 0.08f, if (k % 2 == 0) a else b, slant = 0f)
-                    n.knot(u, -0.24f, a, 0.8f)
-                }
-            }
+    private fun between(n: Needle, a: Tint, b: Tint) = when (between) {
+        Between.KNOT -> n.knot(0f, 0f, b, 1.2f)
+        Between.SPRIG -> {
+            n.leaf(0f, 0.16f, -0.15f, -0.14f, 0.06f, b)
+            n.leaf(0f, 0.16f, 0.15f, -0.14f, 0.06f, b)
         }
+        Between.DIAMOND -> n.leaf(0f, -0.17f, 0f, 0.17f, 0.11f, b, slant = 0f)
+        Between.DOTS -> for (k in -1..1) n.knot(k * 0.22f, 0f, if (k == 0) a else b, 0.8f)
+        Between.WAVE -> n.stem(18, b, 0.8f) { t -> (-0.34f + 0.68f * t) to (0.07f * sin(t * 4 * PI).toFloat()) }
     }
 }

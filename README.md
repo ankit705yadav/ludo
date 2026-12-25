@@ -9,8 +9,8 @@ nothing to host.
 - **Create game** makes an invite you send through any chat app.
 - **Join game** takes the invite a friend sent.
 - **Pass and play** puts two to four players on one phone. Lay it between you:
-  the die goes to the side of whoever's turn it is, and the far side is turned
-  round to face the players there.
+  everyone has a die by their own corner, and the one whose turn it is lies in
+  the light.
 
 <table>
   <tr>
@@ -19,7 +19,7 @@ nothing to host.
     <td><img src="docs/screenshots/win.webp" width="230" alt="The end of a game, with the winner's thread round the cloth"></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/pass-and-play.webp" width="230" alt="Two players on one phone, with the die on the far side"></td>
+    <td><img src="docs/screenshots/pass-and-play.webp" width="230" alt="Four players on one phone, each with a die by their corner"></td>
     <td><img src="docs/screenshots/reactions.webp" width="230" alt="Four players each showing a face over their corner"></td>
     <td><img src="docs/screenshots/chat.webp" width="230" alt="The chat open below the board"></td>
   </tr>
@@ -201,6 +201,8 @@ the launcher icon, which the same code sews when you run `scripts/icon.sh`.
   `Faces.kt` the six reactions.
 - `Studio.kt` turns these into pictures away from the main thread, once, and
   keeps them. While one is being made the cloth lies rolled up on the table.
+- `audio/Synth.kt` does the same for sound: each one is worked out from what is
+  struck, bone or wood or thread, and every note is from one scale.
 - `Dyes.kt` is the only list of colours. A test holds the four players' dyes
   apart for people who see colour differently.
 

@@ -31,6 +31,8 @@ class ClothTest {
         assertArrayEquals(one.pixels, ClothPainter(small, everyone, 42L).paint().pixels)
         assertFalse(one.pixels.contentEquals(ClothPainter(small, everyone, 43L).paint().pixels))
         keep(ClothPainter(ClothPlan(65f, 1.75f, 1), everyone, 42L).paint(), "cloth")
+        keep(ClothPainter(ClothPlan(65f, 1.75f, 0), setOf(0, 2), 43L).paint(), "cloth2")
+        for (n in 0..5) keep(mask(n, 300), "mask$n")
     }
 
     @Test
@@ -50,6 +52,20 @@ class ClothTest {
             val mine = plan.yard(view)
             assertTrue(mine.x < plan.width / 2 && mine.y > plan.height / 2)
             assertTrue(plan.yard((view + 1) % SEATS).let { it.x < plan.width / 2 && it.y < plan.height / 2 })
+        }
+    }
+
+    @Test
+    fun diceNeverLieOnEachOther() {
+        for (view in 0 until SEATS) for (seats in listOf(setOf(0, 2), setOf(0, 1, 2), everyone)) for (wide in listOf(false, true)) {
+            val plan = ClothPlan(40f, 1f, view)
+            val spots = seats.map { plan.dieSpot(it, seats, wide) }
+            for (i in spots.indices) for (j in 0 until i) {
+                val dx = spots[i].x - spots[j].x
+                val dy = spots[i].y - spots[j].y
+                assertTrue(Math.hypot(dx.toDouble(), dy.toDouble()) > 2 * ClothPainter.RING * plan.cell)
+            }
+            for (s in seats) assertEquals("on its owner's side", plan.yard(s).y > plan.height / 2, plan.dieSpot(s, seats, wide).y > plan.height / 2)
         }
     }
 

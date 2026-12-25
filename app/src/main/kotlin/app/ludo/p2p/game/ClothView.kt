@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import app.ludo.p2p.R
+import app.ludo.p2p.audio.Sound
 import app.ludo.p2p.data.Mode
 import app.ludo.p2p.look.ClothPainter
 import app.ludo.p2p.look.ClothPlan
@@ -171,9 +172,11 @@ fun ClothView(controller: GameController, plan: ClothPlan, modifier: Modifier = 
     val ready = sewn != null && kit != null
     LaunchedEffect(controller, ready, closing) {
         if (closing) {
+            controller.hear(Sound.ROLLUP)
             open.animateTo(0f, tween(440, easing = FastOutLinearInEasing))
             onClosed()
         } else if (ready && !controller.laid) {
+            controller.hear(Sound.UNROLL)
             open.animateTo(1f, tween(820, easing = FastOutSlowInEasing))
             dyed.animateTo(1f, tween(760, easing = LinearEasing))
             controller.laid = true
@@ -190,23 +193,25 @@ fun ClothView(controller: GameController, plan: ClothPlan, modifier: Modifier = 
             controller.tick
             val things = kit
             if (things != null && sewn != null) {
-                drawMatch(controller.stage, controller.scene, state(controller) ?: return@Canvas, controller.movable(), controller.canRollNow(), plan, things, sewn!!, measurer)
+                drawMatch(controller.stage, controller.scene, state(controller) ?: return@Canvas, controller.movable(), controller.canRollNow(), plan, things, sewn!!, measurer, wide = local)
             }
         }
         for (n in 0 until SEATS) {
             val seat = (plan.view + n) % SEATS
             val near = n == 0 || n == 3
             val left = n < 2
-            val wide = px.run { (ROOM * plan.cell).toDp() }
+            // Two dice lying between two names leave less for each of them.
+            val room = if (plan.sharesEdge(seat, table.seats)) ROOM_SHARED else ROOM
+            val wide = px.run { (room * plan.cell).toDp() }
             val high = px.run { (ClothPlan.ROW * plan.cell).toDp() }
             NameTag(
-                controller, seat, plan,
+                controller, seat, plan, room,
                 // The far side of a shared phone is read from the far side, so its left is our right.
                 alignEnd = if (local && !near) left else !left,
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            (if (left) EDGE * plan.cell else plan.width - (EDGE + ROOM) * plan.cell).roundToInt(),
+                            (if (left) EDGE * plan.cell else plan.width - (EDGE + room) * plan.cell).roundToInt(),
                             (plan.rowCentre(near) - ClothPlan.ROW / 2 * plan.cell).roundToInt(),
                         )
                     }
@@ -215,7 +220,7 @@ fun ClothView(controller: GameController, plan: ClothPlan, modifier: Modifier = 
             )
         }
         BoardTouch(controller, plan)
-        DieTouch(controller, plan)
+        DieTouch(controller, plan, table.seats)
     }
 }
 
@@ -284,6 +289,7 @@ private const val EDGE = 0.75f
 
 /** How much of the row a name may take, leaving the die its place. */
 private const val ROOM = 5.55f
+private const val ROOM_SHARED = 4.45f
 
 // --------------------------------------------------------------- touching it
 
@@ -327,10 +333,12 @@ private fun BoardTouch(controller: GameController, plan: ClothPlan) {
 }
 
 @Composable
-private fun DieTouch(controller: GameController, plan: ClothPlan) {
+private fun DieTouch(controller: GameController, plan: ClothPlan, seats: Set<Int>) {
     val px = LocalDensity.current
     val can = watch(controller) { it.canRollNow() }
-    val at = plan.dieSpot(watch(controller) { it.isNear(it.dieHolder) })
+    val holder = watch(controller) { it.dieHolder }
+    if (holder == NOBODY) return
+    val at = plan.dieSpot(holder, seats, controller.mode == Mode.LOCAL)
     val said = watch(controller) {
         when {
             it.canRollNow() -> "Roll the die"
@@ -339,7 +347,7 @@ private fun DieTouch(controller: GameController, plan: ClothPlan) {
             else -> "The die"
         }
     }
-    val wide = 3.4f * plan.cell
+    val wide = 2.86f * plan.cell
     val high = ClothPlan.ROW * plan.cell
     Box(
         Modifier
@@ -364,14 +372,14 @@ private fun describe(controller: GameController): String {
 
 /** A player's name, sewn to the cloth beside their corner in thread of their own dye. */
 @Composable
-private fun NameTag(controller: GameController, seat: Int, plan: ClothPlan, alignEnd: Boolean, modifier: Modifier) {
+private fun NameTag(controller: GameController, seat: Int, plan: ClothPlan, wide: Float, alignEnd: Boolean, modifier: Modifier) {
     val (name, home, turn, gone, line) = watch(controller) { standing(it, seat) } ?: return
     val shared = controller.mode == Mode.LOCAL
     val context = LocalContext.current
     val density = LocalDensity.current
     val thread = Dyes[seat].base
     val height = min(density.run { Type.Name.fontSize.toPx() } * 1.5f, plan.cell * (if (line == null) 1.6f else 1.3f))
-    val room = (ROOM - 0.35f) * plan.cell
+    val room = (wide - 0.25f) * plan.cell
     val sewn by produceState<ImageBitmap?>(null, name, height, room, seat) {
         val face = ResourcesCompat.getFont(context, R.font.khand_bold) ?: Typeface.DEFAULT_BOLD
         value = Studio.words(name, face, height, room, Dye.deep[seat])
@@ -454,6 +462,7 @@ private fun state(controller: GameController) = controller.session.state
  */
 internal fun DrawScope.drawMatch(
     stage: Stage, scene: Scene, state: GameState, can: List<Int>, roll: Boolean, plan: ClothPlan, kit: Kit, sewn: Sewn, measurer: TextMeasurer, withDie: Boolean = true,
+    wide: Boolean = false,
 ) {
     val u = plan.cell
 
@@ -481,7 +490,7 @@ internal fun DrawScope.drawMatch(
     }
 
     stage.flight?.let { f -> drawFlight(f, plan, kit, stage) }
-    if (withDie) drawDie(scene, roll, plan, kit)
+    if (withDie) drawDice(scene, state, roll, plan, kit, wide)
 }
 
 /** How high a piece that can be moved is held, in squares. It stays there; nothing throbs while nobody is touching it. */
@@ -661,26 +670,32 @@ private val dusk: ImageBitmap by lazy { dusk(128).toImage() }
 private const val DUSK_REACH = 40f
 private const val DARK = 0.38f
 
-private fun DrawScope.drawDie(scene: Scene, ready: Boolean, plan: ClothPlan, kit: Kit) {
-    val m = scene.die
-    val u = plan.cell
-    val wide = Kit.DIE * u
-    val near = plan.dieSpot(true)
-    val far = plan.dieSpot(false)
-    val passing = 4 * scene.dieAt * (1 - scene.dieAt)
-    val x = near.x + m.x * wide
-    val y = far.y + (near.y - far.y) * scene.dieAt + m.y * wide
-    val high = m.z + passing * 0.7f
-    val size = wide * (1 + high * 0.16f)
-
-    if (ready) {
-        // Yours to pick up: the ring it lies in is sewn bright.
-        val ring = plan.dieSpot(scene.dieAt > 0.5f)
-        drawAt(kit.call, ring.x, ring.y)
+/**
+ * Everybody's own die by their own corner. The one whose turn it is lies
+ * forward in the light; the others are smaller and wait. Whoever has finished
+ * or left has no more use for theirs.
+ */
+private fun DrawScope.drawDice(scene: Scene, state: GameState, ready: Boolean, plan: ClothPlan, kit: Kit, wide: Boolean) {
+    val seats = (0 until SEATS).filter { state.inGame[it] }.toSet()
+    // The one in the air passes over the rest.
+    for (seat in seats.filter { state.isPlaying(it) || scene.lit == it }.sortedBy { scene.forward[it] }) {
+        val at = plan.dieSpot(seat, seats, wide)
+        if (ready && seat == state.toMove) drawAt(kit.call, at.x, at.y)
+        drawDie(scene.dice[seat], at, ease(scene.forward[seat]), kit, plan.cell)
     }
-    drawAt(kit.shadow, x + u * (0.13f + high * 0.7f), y + u * (0.20f + high * 1.1f), size * (1.42f + high * 0.2f) / kit.shadow.width, alpha = (0.95f - high * 0.28f).coerceAtLeast(0.3f))
-    translate(x, y - high * u * 0.5f) { cube(m.turn, size, kit) }
 }
+
+private fun DrawScope.drawDie(m: DieMotion, at: Place, forward: Float, kit: Kit, u: Float) {
+    val wide = Kit.DIE * u * (WAITING + (1 - WAITING) * forward)
+    val x = at.x + m.x * wide
+    val y = at.y + m.y * wide
+    val size = wide * (1 + m.z * 0.16f)
+    drawAt(kit.shadow, x + u * (0.13f + m.z * 0.7f), y + u * (0.20f + m.z * 1.1f), size * (1.42f + m.z * 0.2f) / kit.shadow.width, alpha = (0.95f - m.z * 0.28f).coerceAtLeast(0.3f))
+    translate(x, y - m.z * u * 0.5f) { cube(m.turn, size, kit) }
+}
+
+/** How large a die is while it is somebody else's turn. */
+private const val WAITING = 0.70f
 
 /** The die as a real cube: a rounded body, and on it the faces that can be seen from above. */
 private fun DrawScope.cube(turn: Turn, size: Float, kit: Kit) {

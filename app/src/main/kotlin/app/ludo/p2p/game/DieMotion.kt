@@ -120,20 +120,34 @@ class DieMotion {
         spin = d
     }
 
+    /** How hard it struck the cloth in the last step, 0 when it did not. */
+    var knock = 0f
+        private set
+
+    /** It touched down for the last time in the last step. */
+    var settled = false
+        private set
+
     val isMoving: Boolean get() = tumbling || landing < 1f
 
     fun step(seconds: Float, landed: Float) {
+        knock = 0f
+        settled = false
         if (tumbling) {
+            val bounces = bounces()
             thrown += seconds
+            if (bounces() > bounces) knock = max(0.22f, exp(-thrown * 1.7f))
             // Fast at first, then an even roll for as long as the number takes.
             val angle = 15f * thrown + 1.6f * (1 - exp(-thrown * 5f))
             turn = Turn.about(axisX, axisY, 0.25f * sin(thrown * 2f), angle) * from
             val come = 1 - (1 - (thrown / 0.40f).coerceAtMost(1f)).let { it * it * it }
             x = startX * (1 - come) + 0.10f * sin(thrown * 6.1f) * come
             y = startY * (1 - come) + 0.08f * sin(thrown * 7.3f) * come
-            z = max(0.22f, exp(-thrown * 1.7f)) * abs(sin(thrown * 9.5f + 0.5f)) * 1.15f
+            z = max(0.22f, exp(-thrown * 1.7f)) * abs(sin(thrown * BOUNCE + 0.5f)) * 1.15f
         } else if (landing < 1f) {
+            val before = landing
             landing = max(landing, landed)
+            settled = before < 0.5f && landing >= 0.5f
             val t = 1 - (1 - landing) * (1 - landing) * (1 - landing)
             // The last full turn dies away into the way it will lie.
             val angle = 2 * acos(spin.w.coerceIn(-1f, 1f))
@@ -147,7 +161,11 @@ class DieMotion {
         }
     }
 
+    private fun bounces() = ((thrown * BOUNCE + 0.5f) / PI.toFloat()).toInt()
+
     private companion object {
+        const val BOUNCE = 9.5f
+
         /** People never leave a die quite square. */
         val REST = floatArrayOf(-0.10f, 0.13f, -0.16f, 0.09f, -0.07f, 0.15f, -0.12f)
 

@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.ludo.p2p.audio.Sfx
+import app.ludo.p2p.audio.Sound
 import app.ludo.p2p.data.IdentityStore
 import app.ludo.p2p.data.MatchStore
 import app.ludo.p2p.data.Mode
@@ -110,9 +111,9 @@ class GameController(
         if (foreground) {
             sfx.play(sound, rate = rate)
             when (sound) {
-                Sfx.Sound.LAND -> feel(Feel.LANDED)
-                Sfx.Sound.CAPTURE -> feel(Feel.CAPTURED)
-                Sfx.Sound.HOME -> feel(Feel.HOME)
+                Sound.SETTLE -> feel(Feel.LANDED)
+                Sound.SNAP -> feel(Feel.CAPTURED)
+                Sound.PETAL -> feel(Feel.HOME)
                 else -> {}
             }
         }
@@ -130,7 +131,12 @@ class GameController(
     var laid by mutableStateOf(resumed != null || shown != null)
 
     /** What moves around the pieces, for the eye alone. */
-    val scene = Scene(stage)
+    val scene = Scene(stage) { sound, volume ->
+        if (foreground) {
+            sfx.play(sound, volume)
+            if (sound == Sound.SETTLE) feel(Feel.LANDED)
+        }
+    }
 
     /** Changes every frame something on the board needs redrawing, and only then. */
     var tick by mutableLongStateOf(0L)
@@ -286,7 +292,7 @@ class GameController(
         if (!chatIsOpen) bubbles[line.seat] = Bubble(line.text, null, WORDS_NANOS)
         if (line.seat != session.mySeat) {
             if (!chatIsOpen) unread++
-            pop()
+            pop(Sound.TALK)
         }
         if (report) Log.i(TEST_TAG, "said seat=${line.seat} text=${line.text}")
         revision++
@@ -294,16 +300,21 @@ class GameController(
 
     override fun onReacted(seat: Int, face: Face) {
         bubbles[seat] = Bubble("", face, FACE_NANOS)
-        if (seat != session.mySeat) pop()
+        if (seat != session.mySeat) pop(Sound.FACE)
         if (report) Log.i(TEST_TAG, "reacted seat=$seat face=$face")
         revision++
     }
 
     /** Once, however many lines arrive together after being away. */
-    private fun pop() {
+    private fun pop(sound: Sound) {
         val now = SystemClock.elapsedRealtime()
-        if (foreground && now - poppedAt > 200) sfx.play(Sfx.Sound.POP)
+        if (foreground && now - poppedAt > 200) sfx.play(sound)
         poppedAt = now
+    }
+
+    /** A sound that belongs to the screen and not to the match. */
+    fun hear(sound: Sound) {
+        if (foreground) sfx.play(sound)
     }
 
     private fun ageBubbles(elapsed: Long) {
@@ -395,7 +406,10 @@ class GameController(
         if (mode == Mode.LOCAL || !stage.isIdle || s.phase != Phase.ROLL || !session.isMyTurn()) return
         // Once per turn, not for every extra roll in it.
         val turn = s.seq
-        if (buzzedFor < 0) feel(Feel.TURN)
+        if (buzzedFor < 0) {
+            feel(Feel.TURN)
+            hear(Sound.TURN)
+        }
         buzzedFor = turn
     }
 

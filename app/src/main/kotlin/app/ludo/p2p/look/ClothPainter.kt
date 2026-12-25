@@ -46,7 +46,7 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
         val top = pad
         val w = plan.width
         val h = plan.height
-        val pixels = f.lit(folds = true, weave = Weave(f.w, f.h, max(2.4f, u * 0.056f), 5, u * 0.0165f, 0.060f)) { x, y ->
+        val pixels = f.lit(folds = true, weave = Weave(f.w, f.h, max(2.4f, u * 0.056f), 5, u * 0.0125f, 0.045f)) { x, y ->
             // The soft shadow of the whole cloth on the table, falling away from the lamp.
             val d = box(x - left - w / 2 - u * 0.16f, y - top - h / 2 - u * 0.24f, w / 2, h / 2, u * 0.4f)
             0.55f * (1 - ease((d + u * 0.15f) / (u * 0.62f)))
@@ -113,12 +113,12 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
         }
     }
 
-    /** The lines between squares, in a thread dark enough to count by. */
+    /** The lines between squares: pale and fine, there when they are looked for. */
     private fun lattice() {
         val o = plan.at(0f, 0f).let { a -> plan.at(15f, 15f).let { b -> Place(min(a.x, b.x), min(a.y, b.y)) } }
-        val n = Needle(f, o.x + pad, o.y + pad, u, 0f, 1f, thread * 0.62f, Chance(8))
-        val colour = twine.mix(iron, 0.42f)
-        fun line(x0: Float, y0: Float, x1: Float, y1: Float) = n.running(2, colour, stitch = 3.6f, gap = 1.25f, curve = straight(x0, y0, x1, y1))
+        val n = Needle(f, o.x + pad, o.y + pad, u, 0f, 1f, thread * 0.52f, Chance(8), rise = 0.30f)
+        val colour = Tint(Dye.KORA).mix(bleached, 0.12f)
+        fun line(x0: Float, y0: Float, x1: Float, y1: Float) = n.running(2, colour, stitch = 4.4f, gap = 1.6f, curve = straight(x0, y0, x1, y1))
         for (k in 0..3) for ((from, to) in listOf(0f to 6f, 9f to 15f)) {
             line(6f + k, from, 6f + k, to)
             line(from, 6f + k, to, 6f + k)
@@ -132,8 +132,8 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
     /** Nobody can be captured here: a raised, close-woven flower, lashed down all round. */
     private fun rosette(cell: Cell, start: Boolean) {
         val n = plan.centre(cell).sew(u, w = 0.72f)
-        val petal = if (start) ivory else iron.mix(twine, 0.35f)
-        val eye = if (start) ivory else iron
+        val petal = if (start) ivory else twine.mix(iron, 0.30f)
+        val eye = if (start) ivory else twine.mix(iron, 0.55f)
         for (k in 0 until 8) {
             val a = (k * PI / 4).toFloat()
             n.leaf(cos(a) * 0.09f, sin(a) * 0.09f, cos(a) * 0.35f, sin(a) * 0.35f, 0.082f, petal, fat = 0.62f, slant = 0f)
@@ -141,7 +141,7 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
         n.knot(0f, 0f, eye, 1.25f)
     }
 
-    /** A dyed corner with four places to wait, quilted down. */
+    /** A dyed corner with four places to wait. */
     private fun yard(seat: Int) {
         val c = plan.yard(seat)
         val half = ClothPlan.YARD_HALF * u
@@ -150,18 +150,10 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
             box(x - c.x - pad, y - c.y - pad, half, half, u * 0.34f)
         }
         val n = c.sew(u, chance = seat + 3L)
-        n.running(120, ivory, 0.95f, curve = rounded(ClothPlan.YARD_HALF - 0.26f, 0.22f))
+        n.running(120, dye.mix(ivory, 0.62f), 0.70f, curve = rounded(ClothPlan.YARD_HALF - 0.24f, 0.22f))
         for (t in 0 until TOKENS) nest(plan.nest(seat, t), seat)
-        // The mark, large, with a bud on each side of it.
+        // The mark, large, and nothing else: the tokens are what matters here.
         shape(c, u * 1.18f, ivory, 0.5f) { x, y -> mark(seat, x, y, u * 0.60f) }
-        // Four buds between the nests, stout enough to be seen on a phone.
-        val pale = dye.mix(ivory, 0.70f)
-        for (k in 0 until 4) {
-            val s = c.sew(u, (k * PI / 2).toFloat(), 0.95f)
-            s.leaf(0f, -1.10f, 0f, -1.86f, 0.15f, pale, fat = 0.42f, slant = 0.25f)
-            s.leaf(-0.10f, -1.08f, -0.42f, -1.42f, 0.095f, pale, fat = 0.55f)
-            s.leaf(0.10f, -1.08f, 0.42f, -1.42f, 0.095f, pale, fat = 0.55f)
-        }
     }
 
     private fun nest(p: Place, seat: Int) {
@@ -179,7 +171,6 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
         val c = plan.yard(seat)
         val outline = rounded(ClothPlan.YARD_HALF, 0.34f)
         pencil(c, 260, outline)
-        for (t in 0 until TOKENS) pencil(plan.nest(seat, t), 60, circle(ClothPlan.NEST_RADIUS))
         val cx = c.x + pad
         val cy = c.y + pad
         val r = u * 0.7f
@@ -242,7 +233,6 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
     /** Sixteen petals wait to be sewn, four for each player: one for every token that gets home. */
     private fun middle() {
         val c = plan.middle
-        val pencilled = iron.mix(twine, 0.5f)
         for (seat in 0 until SEATS) {
             val wedge = plan.quarter(seat)
             val turn = (wedge * PI / 2).toFloat()
@@ -260,19 +250,22 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
                 }
             }
             for (k in 0 until TOKENS) {
-                val n = c.sew(u, petalTurn(wedge, k), 0.5f)
-                for (side in listOf(-1f, 1f)) {
-                    n.running(20, pencilled, stitch = 2.6f, gap = 1.7f) { t -> (side * petalHalf(t)) to -(PETAL_FROM + (ClothPlan.PETAL - PETAL_FROM) * t) }
+                // Only drawn on. The thread comes when a token does.
+                val a = petalTurn(wedge, k)
+                for (side in listOf(-1f, 1f)) pencil(c, 26) { t ->
+                    val x = side * petalHalf(t)
+                    val y = -(PETAL_FROM + (ClothPlan.PETAL - PETAL_FROM) * t)
+                    (x * cos(a) - y * sin(a)) to (x * sin(a) + y * cos(a))
                 }
             }
         }
         val seam = c.sew(u, w = 0.7f)
         for (k in 0 until 4) {
             val a = (k * PI / 2 + PI / 4).toFloat()
-            seam.stem(12, iron.mix(twine, 0.3f), 1f, straight(cos(a) * 0.2f, sin(a) * 0.2f, cos(a) * 2.08f, sin(a) * 2.08f))
+            seam.stem(12, twine.mix(Tint(Dye.KORA), 0.35f), 0.7f, straight(cos(a) * 0.2f, sin(a) * 0.2f, cos(a) * 2.08f, sin(a) * 2.08f))
         }
-        for (k in 0 until 4) seam.stem(16, iron.mix(twine, 0.3f), 1f, listOf(straight(-1.5f, -1.5f, 1.5f, -1.5f), straight(1.5f, -1.5f, 1.5f, 1.5f), straight(1.5f, 1.5f, -1.5f, 1.5f), straight(-1.5f, 1.5f, -1.5f, -1.5f))[k])
-        c.sew(u, w = 1f).knot(0f, 0f, iron, 1.5f)
+        for (k in 0 until 4) seam.stem(16, twine.mix(Tint(Dye.KORA), 0.35f), 0.7f, listOf(straight(-1.5f, -1.5f, 1.5f, -1.5f), straight(1.5f, -1.5f, 1.5f, 1.5f), straight(1.5f, 1.5f, -1.5f, 1.5f), straight(-1.5f, 1.5f, -1.5f, -1.5f))[k])
+        c.sew(u, w = 1f).knot(0f, 0f, twine.mix(iron, 0.4f), 1.4f)
     }
 
     /** A petal cut out on its own, and how far its corner is from the middle of the cloth in pixels. */
@@ -329,17 +322,15 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
 
     // --------------------------------------------------------------- the ends
 
-    /** One end of the cloth: the border, and a stitched ring for the die to land in. */
+    /** One end of the cloth, with its border. */
     private fun end(bottom: Boolean) {
         val y = if (bottom) plan.boardBottom + (ClothPlan.ROW + plan.strip / 2) * u else plan.boardTop - (ClothPlan.ROW + plan.strip / 2) * u
         val turn = if (bottom) 0f else PI.toFloat()
         Border(seed).sew(f, pad + plan.width / 2, pad + y, plan.width - 1.1f * u, plan.strip * u * 0.94f, turn, thread * 0.78f)
-        val n = plan.dieSpot(bottom).sew(u, w = 0.8f)
-        n.running(60, iron.mix(twine, 0.4f), stitch = 3.2f, gap = 1.8f, curve = circle(RING))
     }
 
     companion object {
-        /** The ring the die lands in. */
+        /** The ring round a die that is waiting to be rolled. */
         const val RING = 1.24f
         const val PETAL_FROM = 0.30f
 

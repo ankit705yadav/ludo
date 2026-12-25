@@ -23,6 +23,8 @@ class Needle(
     /** Thickness of the thread in pixels. */
     private val thread: Float,
     private val chance: Chance = Chance(1),
+    /** How far the thread stands up from the cloth: 1 as it falls, less when it is pulled tight. */
+    private val rise: Float = 1f,
 ) {
     private val c = cos(turn)
     private val s = sin(turn)
@@ -31,7 +33,7 @@ class Needle(
     private fun py(u: Float, v: Float) = y + (u * flip * s + v * c) * size
 
     fun line(u0: Float, v0: Float, u1: Float, v1: Float, colour: Tint, w: Float = 1f) =
-        f.stitch(px(u0, v0), py(u0, v0), px(u1, v1), py(u1, v1), thread * w, colour)
+        f.stitch(px(u0, v0), py(u0, v0), px(u1, v1), py(u1, v1), thread * w, colour, rise = rise)
 
     fun knot(u: Float, v: Float, colour: Tint, w: Float = 1f) = f.knot(px(u, v), py(u, v), thread * w, colour)
 
@@ -98,7 +100,7 @@ class Needle(
             f.stitch(
                 px(a - dv * off, b + du * off), py(a - dv * off, b + du * off),
                 px(p + dv * off, q - du * off), py(p + dv * off, q - du * off),
-                thread * w, colour, tone = 1f + 0.05f * chance.either(),
+                thread * w, colour, tone = 1f + 0.05f * chance.either(), rise = rise,
             )
         }
     }

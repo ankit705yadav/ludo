@@ -8,7 +8,7 @@ class Place(val x: Float, val y: Float)
 
 /**
  * Where everything is on the cloth. From the outside in, at each end: a
- * fringe, the hem, a strip of embroidery, a row for two names with the die
+ * fringe, the hem, a strip of embroidery, a row for two names with their dice
  * between them, and then the board. The painter and the screen both work from
  * this, so what is sewn and what is laid on top always meet.
  *
@@ -27,8 +27,27 @@ data class ClothPlan(val cell: Float, val strip: Float, val view: Int) {
     /** The middle of the name row nearer the bottom, or the top. */
     fun rowCentre(bottom: Boolean): Float = if (bottom) boardBottom + ROW / 2 * cell else boardTop - ROW / 2 * cell
 
-    /** Where the die lies on each side. */
-    fun dieSpot(bottom: Boolean) = Place(width / 2, rowCentre(bottom))
+    /** Whether [seat] sits at the near edge of the cloth. */
+    fun isNear(seat: Int): Boolean = (seat - view + 4) % 4 in listOf(0, 3)
+
+    /** Whether somebody else among [seats] sits at the same edge as [seat]. */
+    fun sharesEdge(seat: Int, seats: Set<Int>): Boolean = seats.any { it != seat && isNear(it) == isNear(seat) }
+
+    /**
+     * Where a player's own die lies. With an edge to themselves it is in the
+     * middle of it. Two at an edge have theirs side by side, each on their own
+     * side; where there are no names to make room for ([wide]), each lies by
+     * its owner's corner.
+     */
+    fun dieSpot(seat: Int, seats: Set<Int>, wide: Boolean): Place {
+        val left = (seat - view + 4) % 4 < 2
+        val x = when {
+            !sharesEdge(seat, seats) -> width / 2
+            wide -> yard(seat).x
+            else -> width / 2 + (if (left) -1 else 1) * BESIDE * cell
+        }
+        return Place(x, rowCentre(isNear(seat)))
+    }
 
     /** A point of the board in squares, before turning, to pixels. */
     fun at(x: Float, y: Float): Place {
@@ -75,10 +94,13 @@ data class ClothPlan(val cell: Float, val strip: Float, val view: Int) {
         const val ACROSS = Board.GRID + 2 * SIDE
 
         /** How far the fringe hangs over each end. */
-        const val FRINGE = 0.95f
+        const val FRINGE = 0.70f
+
+        /** From the middle to a die that shares its edge. */
+        const val BESIDE = 1.44f
 
         /** Room round the cloth for the fringe and its shadow. */
-        const val PAD = 1.15f
+        const val PAD = 0.95f
         const val NEST = 1.38f
         const val YARD_HALF = 2.74f
         const val NEST_RADIUS = 0.68f

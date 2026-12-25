@@ -12,7 +12,8 @@ data class ChatLine(val seat: Int, val ref: Int, val text: String)
 /** The faces a player can pull. They travel by position, so add new ones at the end. */
 enum class Face(val emoji: String, val says: String) {
     THUMB("\uD83D\uDC4D", "Thumbs up"),
-    CLAP("\uD83D\uDC4F", "Clapping"),
+    /** Up to 0.3.2 this place was clapping, which is what an older app still shows. */
+    PLEASE("\uD83D\uDE4F", "Please"),
     LAUGH("\uD83D\uDE02", "Laughing"),
     WOW("\uD83D\uDE2E", "Surprised"),
     CRY("\uD83D\uDE2D", "Crying"),
