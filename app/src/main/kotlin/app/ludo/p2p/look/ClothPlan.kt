@@ -1,0 +1,89 @@
+package app.ludo.p2p.look
+
+import ludo.core.rules.Board
+import ludo.core.rules.Cell
+
+/** A place on the cloth, in pixels. */
+class Place(val x: Float, val y: Float)
+
+/**
+ * Where everything is on the cloth. From the outside in, at each end: a
+ * fringe, the hem, a strip of embroidery, a row for two names with the die
+ * between them, and then the board. The painter and the screen both work from
+ * this, so what is sewn and what is laid on top always meet.
+ *
+ * [cell] is one board square in pixels. [strip] is the height of the
+ * embroidery in squares, which is what gives way on a short screen. [view] is
+ * the seat at the bottom left.
+ */
+data class ClothPlan(val cell: Float, val strip: Float, val view: Int) {
+    val width = ACROSS * cell
+    val height = (Board.GRID + 2 * (END + strip)) * cell
+
+    private val boardLeft = SIDE * cell
+    val boardTop = (END + strip) * cell
+    val boardBottom = boardTop + Board.GRID * cell
+
+    /** The middle of the name row nearer the bottom, or the top. */
+    fun rowCentre(bottom: Boolean): Float = if (bottom) boardBottom + ROW / 2 * cell else boardTop - ROW / 2 * cell
+
+    /** Where the die lies on each side. */
+    fun dieSpot(bottom: Boolean) = Place(width / 2, rowCentre(bottom))
+
+    /** A point of the board in squares, before turning, to pixels. */
+    fun at(x: Float, y: Float): Place {
+        var px = x
+        var py = y
+        repeat(view) {
+            val t = px
+            px = py
+            py = Board.GRID - t
+        }
+        return Place(boardLeft + px * cell, boardTop + py * cell)
+    }
+
+    fun centre(c: Cell): Place = at(c.col + 0.5f, c.row + 0.5f)
+
+    /** The middle of a seat's yard. */
+    fun yard(seat: Int): Place = YARDS[seat].let { (x, y) -> at(x, y) }
+
+    /** Where a token waits: one in each corner, clockwise from the top left as seen. */
+    fun nest(seat: Int, token: Int): Place {
+        val c = yard(seat)
+        val d = NEST * cell
+        return when (token) {
+            0 -> Place(c.x - d, c.y - d)
+            1 -> Place(c.x + d, c.y - d)
+            2 -> Place(c.x + d, c.y + d)
+            else -> Place(c.x - d, c.y + d)
+        }
+    }
+
+    val middle: Place get() = at(7.5f, 7.5f)
+
+    /** Which way a seat's quarter of the middle opens, in quarter turns clockwise from up. */
+    fun quarter(seat: Int): Int = (seat - view + 6) % 4
+
+    companion object {
+        /** From the edge of the cloth to the board, at the sides. */
+        const val SIDE = 0.55f
+        const val HEM = 0.45f
+
+        /** Names and the die. */
+        const val ROW = 2.75f
+        const val END = HEM + ROW
+        const val ACROSS = Board.GRID + 2 * SIDE
+
+        /** How far the fringe hangs over each end. */
+        const val FRINGE = 0.95f
+
+        /** Room round the cloth for the fringe and its shadow. */
+        const val PAD = 1.15f
+        const val NEST = 1.38f
+        const val YARD_HALF = 2.74f
+        const val NEST_RADIUS = 0.68f
+        const val PETAL = 1.36f
+
+        private val YARDS = listOf(3f to 12f, 3f to 3f, 12f to 3f, 12f to 12f)
+    }
+}

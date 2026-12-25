@@ -48,7 +48,7 @@ object Showcase {
         "crowd" -> online(3) {
             // The star square 8 steps on from seat 1's start, seen from each seat, and piles of every height.
             seat(0, 21, 21, 40, YARD)
-            seat(1, 8, 8, 8, 8)
+            seat(1, 8, 8, 8, 24)
             seat(2, 47, 47, 47, 12)
             seat(3, 34, 5, 5, YARD)
             choose(1, 3)

@@ -59,7 +59,7 @@ for s in "${STATES[@]}"; do
     case $state in count|chat) sleep 1; adb shell "uiautomator dump /sdcard/look.xml >/dev/null; cat /sdcard/look.xml; rm /sdcard/look.xml" | tr '>' '\n' |
             grep -E "=\"$([ "$state" = count ] && echo 'Pass and play' || echo 'Chat')" | grep -o 'bounds="[^"]*"' | tail -1 | grep -o '[0-9]*' | paste -sd' ' |
             awk '{print int(($1+$3)/2), int(($2+$4)/2)}' | { read -r x y && adb shell input tap "$x" "$y"; } ;; esac
-    sleep "$(case $state in faces|bubble|chat) echo 2.1 ;; *) echo "${WAIT:-1.5}" ;; esac)"
+    sleep "$(case $state in faces|bubble) echo "${SOON:-2.3}" ;; chat) echo 3 ;; *) echo "${WAIT:-3}" ;; esac)"
     adb exec-out screencap -p > "$OUT/$s.png"
 done
 [ "$(adb logcat -d -s AndroidRuntime:E | grep -c "$PKG")" = 0 ] || echo "the app crashed: see adb logcat -s AndroidRuntime"

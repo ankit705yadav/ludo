@@ -1,55 +1,55 @@
 package app.ludo.p2p.ui
 
-import android.graphics.Typeface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import app.ludo.p2p.R
+import app.ludo.p2p.look.Dye as Vat
+
+private fun paint(rgb: Int) = Color(0xFF000000.toInt() or rgb)
 
 /**
- * The whole palette. The board is a stitched cotton cloth, the kind this game
- * was first played on, spread on an indigo table: the cloth is the bright
- * thing in the room. The four players are dye colours, and nothing else on
- * screen uses them, so a colour always means a person.
+ * The colours of the table and the cloth, from the one list in look/Dyes.kt.
+ * The cloth is the bright thing in the room. The four players are dye colours,
+ * and nothing else on screen uses them, so a colour always means a person.
  */
 object Ink {
-    val Table = Color(0xFF1D2142)
-    val TableDeep = Color(0xFF14172F)
-    val TableLift = Color(0xFF2C3262)
-    val Cotton = Color(0xFFF3E9D2)
-    val CottonShade = Color(0xFFE4D6B4)
-    val Thread = Color(0xFF8A7656)
-    val Ivory = Color(0xFFF7F2E6)
-    val Quiet = Color(0xFFAFB5D6)
-    val Alert = Color(0xFFFFB59C)
+    val Table = paint(Vat.TABLE)
+    val TableDeep = paint(Vat.TABLE_DEEP)
+    val TableLift = paint(Vat.TABLE_LIFT)
+    val Cotton = paint(Vat.BLEACHED)
+    val Kora = paint(Vat.KORA)
+    val Iron = paint(Vat.IRON)
+    val Ivory = paint(Vat.IVORY)
+    val Quiet = paint(Vat.QUIET)
+    val Alert = paint(Vat.ALERT)
 }
 
-/** One player's dye: the colour itself, a dark edge for it, and a tint readable on the table. */
+/** One player's dye: the colour itself, taken up twice, and watered down to be read on the table. */
 class Dye(val base: Color, val deep: Color, val light: Color)
 
-val Dyes = listOf(
-    Dye(Color(0xFFC43D2B), Color(0xFF7E2013), Color(0xFFFF9C8A)),
-    Dye(Color(0xFF2C8A57), Color(0xFF145233), Color(0xFF7FD6A6)),
-    Dye(Color(0xFFE0A100), Color(0xFF8A6000), Color(0xFFFFD467)),
-    Dye(Color(0xFF2B63BE), Color(0xFF163A78), Color(0xFF94BCFF)),
-)
+val Dyes = List(4) { Dye(paint(Vat.base[it]), paint(Vat.deep[it]), paint(Vat.light[it])) }
 
 /**
- * Two system faces, so nothing has to ship with the app: condensed bold for
- * names and headings, and the regular face for sentences.
+ * Khand, for names, headings and numbers. It is as narrow and sturdy as the
+ * lettering stamped on a bale of cloth, and it has Devanagari, so every name at
+ * the table is set with the same care. Sentences stay in the phone's own face.
  */
-private val Condensed = FontFamily(Typeface.create("sans-serif-condensed", Typeface.BOLD))
+val Khand = FontFamily(Font(R.font.khand_semibold, FontWeight.SemiBold), Font(R.font.khand_bold, FontWeight.Bold))
 
 object Type {
-    val Title = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.Bold, fontSize = 72.sp, lineHeight = 68.sp, letterSpacing = (-1).sp)
-    val Heading = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 34.sp)
-    val Name = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 22.sp)
-    val Button = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp)
+    val Title = TextStyle(fontFamily = Khand, fontWeight = FontWeight.Bold, fontSize = 80.sp, lineHeight = 74.sp, letterSpacing = (-1).sp)
+    val Heading = TextStyle(fontFamily = Khand, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 36.sp)
+    val Name = TextStyle(fontFamily = Khand, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 24.sp)
+    val Button = TextStyle(fontFamily = Khand, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 25.sp)
+    val Status = TextStyle(fontFamily = Khand, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 18.sp)
     val Body = TextStyle(fontSize = 16.sp, lineHeight = 24.sp)
     val Small = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
 }

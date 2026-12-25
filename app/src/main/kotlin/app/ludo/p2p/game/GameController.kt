@@ -103,7 +103,10 @@ class GameController(
 
     val stage = Stage { sound, rate -> if (foreground) sfx.play(sound, rate = rate) }
 
-    /** Changes every frame something on the board needs redrawing. */
+    /** What moves around the pieces, for the eye alone. */
+    val scene = Scene(stage)
+
+    /** Changes every frame something on the board needs redrawing, and only then. */
     var tick by mutableLongStateOf(0L)
         private set
 
@@ -300,6 +303,9 @@ class GameController(
             return if (stage.isIdle && !stage.tumbling || shown == NOBODY) s.toMove else shown
         }
 
+    /** Whether a seat is on the near side of the phone, where [viewSeat] sits. */
+    fun isNear(seat: Int): Boolean = seat == NOBODY || (seat - viewSeat + SEATS) % SEATS in listOf(0, 3)
+
     fun canRollNow(): Boolean = stage.isIdle && !stage.tumbling && session.canRoll()
 
     fun canMoveNow(): Boolean = stage.isIdle && session.canMove()
@@ -320,9 +326,13 @@ class GameController(
     /** Called once per drawn frame with the time since the last one. */
     fun onFrame(elapsedNanos: Long) {
         val elapsed = elapsedNanos.coerceIn(0L, MAX_FRAME_NANOS)
+        val still = stage.isIdle && !stage.tumbling && !scene.isMoving
         stage.onFrame(elapsed)
+        val over = stage.isIdle && session.state?.isOver == true
+        val holder = if (over) NOBODY else dieHolder
+        val jumped = scene.follow(elapsed, holder, isNear(holder))
         ageBubbles(elapsed)
-        tick++
+        if (!still || jumped || scene.isMoving) tick++
         if (stage.isIdle != wasIdle || stage.note !== shownNote || stage.dieSeat != shownSeat) {
             wasIdle = stage.isIdle
             shownNote = stage.note

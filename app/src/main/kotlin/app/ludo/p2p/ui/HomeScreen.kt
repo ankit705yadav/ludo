@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,8 +28,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import app.ludo.p2p.game.StillBoard
+import app.ludo.p2p.game.StillCloth
+import app.ludo.p2p.look.ClothPlan
 
 @Composable
 fun HomeScreen(
@@ -41,16 +43,13 @@ fun HomeScreen(
     onName: () -> Unit,
 ) {
     var counting by rememberSaveable { mutableStateOf(false) }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Ink.Table).clipToBounds()) {
+    BoxWithConstraints(Modifier.fillMaxSize().table().clipToBounds()) {
         // The cloth itself is the picture, thrown across the top corner of the table.
-        val board = maxWidth * 1.2f
         val clearance = maxHeight * 0.34f
-        StillBoard(
-            Modifier
-                .align(Alignment.TopStart)
-                .offset(x = -maxWidth * 0.3f, y = -board * 0.3f)
-                .requiredSize(board)
-                .rotate(14f),
+        val cell = LocalDensity.current.run { (maxWidth * 1.12f).toPx() } / ClothPlan.ACROSS
+        StillCloth(
+            ClothPlan(cell, 1.2f, 0),
+            Modifier.align(Alignment.TopStart).offset(x = -maxWidth * 0.30f, y = -maxWidth * 0.92f).wrapContentSize(unbounded = true).rotate(14f),
         )
         Box(
             Modifier.fillMaxSize().background(

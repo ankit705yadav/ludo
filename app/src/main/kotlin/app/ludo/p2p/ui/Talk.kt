@@ -3,18 +3,22 @@ package app.ludo.p2p.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,13 +33,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -45,56 +53,109 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.ludo.p2p.game.Bubble
 import app.ludo.p2p.game.GameController
+import app.ludo.p2p.look.Studio
 import ludo.core.net.Chat
 import ludo.core.net.ChatLine
 import ludo.core.net.Face
 
-private val Pill = RoundedCornerShape(14.dp)
+private val Pill = RoundedCornerShape(12.dp)
 
-/** Under the board in a game with friends: pull a face, or open the chat. */
+/**
+ * Under the cloth in a game with friends. The small round patch is for pulling
+ * a face; the long strip is the chat, and shows the last thing said.
+ */
 @Composable
 fun TalkBar(controller: GameController, onChat: () -> Unit) {
     controller.revision
     var choosing by rememberSaveable { mutableStateOf(false) }
-    val can = controller.session.canTalk()
+    val session = controller.session
+    val can = session.canTalk()
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (choosing) 4.dp else 12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(52.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (choosing) 2.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (choosing) {
-            // The faces take the place of the buttons, so the board never shifts.
+            // The faces take the place of the buttons, so the cloth never shifts.
             for (face in Face.entries) {
-                Key("Send ${face.says}", Modifier.weight(1f), can, onClick = {
-                    controller.session.react(face)
+                Tap("Send ${face.says}", Modifier.weight(1f).fillMaxHeight(), can, onClick = {
+                    session.react(face)
                     choosing = false
-                }) { Text(face.emoji, fontSize = 24.sp) }
+                }) { FacePatch(face, 48.dp) }
             }
-            Key("Close the faces", Modifier.weight(1f), onClick = { choosing = false }) {
+            Tap("Close the faces", Modifier.weight(1f).fillMaxHeight(), onClick = { choosing = false }) {
                 Text("\u2715", style = Type.Button, color = Ink.Quiet)
             }
         } else {
-            Key("Send a reaction", Modifier.weight(1f), can, onClick = { choosing = true }) {
-                Text("React", style = Type.Button, color = if (can) Ink.Ivory else Ink.Quiet)
+            Tap("Send a reaction", Modifier.alpha(if (can) 1f else 0.5f), can, onClick = { choosing = true }) {
+                FacePatch(Face.LAUGH, 48.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("React", style = Type.Button, color = Ink.Ivory)
+                Spacer(Modifier.width(6.dp))
             }
             val unread = controller.unread
-            Key(if (unread > 0) "Chat, $unread new" else "Chat", Modifier.weight(1f), onClick = onChat) {
-                Text("Chat", style = Type.Button, color = Ink.Ivory)
+            val last = session.chat.lastOrNull()
+            Tap(
+                if (unread > 0) "Chat, $unread new" else "Chat",
+                Modifier.weight(1f).fillMaxHeight().patch().padding(horizontal = 16.dp),
+                onClick = onChat,
+                arrangement = Arrangement.Start,
+            ) {
+                Text("Chat", style = Type.Button, color = Ink.Iron)
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    last?.let { "${if (it.seat == session.mySeat) "You" else session.nameOf(it.seat)}: ${it.text}" }.orEmpty(),
+                    style = Type.Small,
+                    color = Ink.Iron,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 if (unread > 0) {
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (unread > 99) "99+" else "$unread",
-                        style = Type.Small,
-                        color = Ink.TableDeep,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Ink.Cotton).padding(horizontal = 7.dp),
+                        style = Type.Status,
+                        color = Ink.Ivory,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Ink.TableDeep).padding(horizontal = 9.dp, vertical = 2.dp),
                     )
                 }
             }
         }
     }
+}
+
+/** Something to tap, with nothing drawn but what is put in it. */
+@Composable
+private fun Tap(
+    says: String,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    arrangement: Arrangement.Horizontal = Arrangement.Center,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier
+            .heightIn(min = 48.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clearAndSetSemantics { contentDescription = says },
+        horizontalArrangement = arrangement,
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/** One of the six faces, sewn. */
+@Composable
+fun FacePatch(face: Face, size: Dp, modifier: Modifier = Modifier) {
+    val px = LocalDensity.current.run { size.roundToPx() }
+    val image by produceState<ImageBitmap?>(null, face, px) { value = Studio.face(face.ordinal, px) }
+    Box(modifier.size(size)) { image?.let { Image(it, null, Modifier.size(size)) } }
 }
 
 @Composable
@@ -130,7 +191,7 @@ fun BubbleView(bubble: Bubble, name: String, seat: Int, modifier: Modifier = Mod
         ) {
             val face = bubble.face
             if (face != null) {
-                Text(face.emoji, fontSize = 60.sp, lineHeight = 72.sp)
+                FacePatch(face, 112.dp)
             } else {
                 Text(
                     bubble.text,
@@ -138,11 +199,7 @@ fun BubbleView(bubble: Bubble, name: String, seat: Int, modifier: Modifier = Mod
                     color = Ink.TableDeep,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .clip(Pill)
-                        .background(Ink.Ivory)
-                        .border(2.dp, Dyes[seat].deep, Pill)
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    modifier = Modifier.patch(thread = Dyes[seat].base).padding(horizontal = 14.dp, vertical = 11.dp),
                 )
             }
         }

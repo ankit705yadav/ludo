@@ -1,0 +1,77 @@
+package app.ludo.p2p.look
+
+import ludo.core.rules.Board
+import ludo.core.rules.HOME
+import ludo.core.rules.SEATS
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.awt.image.BufferedImage
+import java.io.File
+import javax.imageio.ImageIO
+
+/** Every phone at a table has to sew the same cloth, and what is laid on it has to land where it was sewn. */
+class ClothTest {
+    private val everyone = setOf(0, 1, 2, 3)
+    private val small = ClothPlan(24f, 1.75f, 0)
+
+    /** Left in app/build/look, to be looked at. */
+    private fun keep(p: Picture, name: String) {
+        val img = BufferedImage(p.w, p.h, BufferedImage.TYPE_INT_ARGB)
+        img.setRGB(0, 0, p.w, p.h, p.pixels, 0, p.w)
+        File("build/look").mkdirs()
+        ImageIO.write(img, "png", File("build/look/$name.png"))
+    }
+
+    @Test
+    fun theSameMatchIsAlwaysTheSameCloth() {
+        val one = ClothPainter(small, everyone, 42L).paint()
+        assertArrayEquals(one.pixels, ClothPainter(small, everyone, 42L).paint().pixels)
+        assertFalse(one.pixels.contentEquals(ClothPainter(small, everyone, 43L).paint().pixels))
+        keep(ClothPainter(ClothPlan(65f, 1.75f, 1), everyone, 42L).paint(), "cloth")
+    }
+
+    @Test
+    fun bordersDiffer() {
+        val seen = (0 until 400L).map { Border(it * 31 + 1).words }.toSet()
+        assertTrue("${seen.size} borders in 400 matches", seen.size >= 80)
+    }
+
+    @Test
+    fun nothingLeavesTheClothOnAnyScreen() {
+        for (view in 0 until SEATS) for (cell in listOf(9f, 18.5f, 65f)) {
+            val plan = ClothPlan(cell, 0.3f, view)
+            for (seat in 0 until SEATS) for (step in 0..HOME) plan.centre(Board.cell(seat, step)).let {
+                assertTrue(it.x in 0f..plan.width && it.y in plan.boardTop..plan.boardBottom)
+            }
+            // Your own yard is at the bottom left, and the others follow clockwise.
+            val mine = plan.yard(view)
+            assertTrue(mine.x < plan.width / 2 && mine.y > plan.height / 2)
+            assertTrue(plan.yard((view + 1) % SEATS).let { it.x < plan.width / 2 && it.y < plan.height / 2 })
+        }
+    }
+
+    @Test
+    fun petalsPointAtTheirOwnPlayer() {
+        for (view in 0 until SEATS) {
+            val plan = ClothPlan(40f, 1f, view)
+            for (seat in 0 until SEATS) {
+                val last = plan.centre(Board.cell(seat, HOME - 1))
+                val toX = Math.round((last.x - plan.middle.x) / plan.cell).toInt()
+                val toY = Math.round((last.y - plan.middle.y) / plan.cell).toInt()
+                val a = plan.quarter(seat) * Math.PI / 2
+                assertEquals("seat $seat seen from $view", toX, Math.round(Math.sin(a)).toInt() * maxOf(1, Math.abs(toX)))
+                assertEquals("seat $seat seen from $view", toY, -Math.round(Math.cos(a)).toInt() * maxOf(1, Math.abs(toY)))
+            }
+        }
+    }
+
+    @Test
+    fun chanceIsTheSameEverywhere() {
+        // Worked out by hand elsewhere. If these change, phones on different versions sew different cloths.
+        val c = Chance(20261225L)
+        assertEquals(listOf(140, 988, 193, 619), List(4) { c.below(1000) })
+    }
+}

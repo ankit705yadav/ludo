@@ -55,8 +55,13 @@ class Stage(private val sound: (Sound, Float) -> Unit) {
 
     val isIdle: Boolean get() = current == null && queue.isEmpty()
 
+    /** How many times it has skipped to the present, for whoever is following along. */
+    var jumps = 0
+        private set
+
     /** Show [s] as it is, with nothing left to play. */
     fun jumpTo(s: GameState) {
+        jumps++
         queue.clear()
         current = null
         flight = null
