@@ -1,4 +1,4 @@
-<img src="docs/icon.webp" width="96" alt="The app's icon: an embroidered flower with two petals in each player's colour">
+<img src="docs/icon.webp" width="96" alt="The app's icon: a sewn Ludo board, with a yard, a token and a home column in each of the four colours">
 
 # Ludo P2P
 

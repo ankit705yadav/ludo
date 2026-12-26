@@ -1,5 +1,5 @@
 <resources>
-    <!-- Android 12 and newer show the icon while the app starts: the flower on a round of cloth, on the same dark table Home opens on. -->
+    <!-- Android 12 and newer show the icon while the app starts: a round cut from the board, on the same dark table Home opens on. -->
     <style name="Theme.Ludo" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/table</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
