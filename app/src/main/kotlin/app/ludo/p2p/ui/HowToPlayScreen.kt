@@ -38,7 +38,7 @@ private val Rules = listOf<Triple<String, String, Lesson?>>(
         "The game waits for them and carries on when they are back. Leaving with the Leave button is for good: that player takes the last place and the others play on.",
         null,
     ),
-    Triple("Talking", "React shows an emoji over your corner of everyone's board, and Chat sends a message. Hold either one and slide to what you want to send. You can choose the emoji and the lines in Settings. Hold the microphone to speak, and let go to send it. Only the players at the table see and hear any of it, and it is not kept.", null),
+    Triple("Talking", "The emoji at the bottom shows a reaction over your corner of everyone's board, and Chat sends a message. Hold either one, slide to what you want to send, and let go. You can choose the emoji and the lines in Settings. Hold the microphone to speak, and let go to send it. Only the players at the table see and hear any of it, and it is not kept.", null),
     Triple("Pass and play", "Lay the phone between you. Everyone has a die by their own corner, and only the one whose turn it is has it out.", null),
     Triple("The dice", "Every roll is made by two phones together, half each, and checked by all of them. Nobody can choose a number or see one coming.", null),
 )

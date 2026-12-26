@@ -60,10 +60,10 @@ and is not coming back, the player who made the game can remove them.
 Tap the word **Connected** during a game to see how each phone is reached,
 directly or through a relay, and whether anything had to be repaired.
 
-**React** shows an emoji over your corner of everyone's board for a moment, and
-**Chat** sends a message. Both can also be held: slide to an emoji, or to one of
-the lines people say most, and let go to send it. Letting go anywhere else sends
-nothing.
+The **emoji** at the bottom left shows a reaction over your corner of everyone's
+board for a moment, and **Chat** sends a message. Both can also be held: slide to
+an emoji, or to one of the lines people say most, and let go to send it. Letting
+go anywhere else sends nothing. Your first game with friends shows you how.
 
 Hold the **microphone** to send a voice note of up to 15 seconds. Let go to send
 it, or slide to the left to throw it away. A note from someone else plays by
@@ -92,8 +92,9 @@ first two:
 
 - **Game sounds** on or off.
 - **Play voice notes by themselves**, or let them wait to be tapped.
-- **Your reactions**: the six emoji that open with **React**. Any emoji can take
-  the place of any of them, and choosing one that is already there swaps the two.
+- **Your reactions**: the six emoji that open beside **Chat**. Any emoji can
+  take the place of any of them, and choosing one that is already there swaps
+  the two.
 - **Your lines**: the ones that open when you hold **Chat**, to change, remove or
   add to, up to ten.
 - **New versions**: which one you have, and whether to look for newer ones.

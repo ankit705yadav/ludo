@@ -3,6 +3,10 @@ package app.ludo.p2p.ui
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -20,8 +24,16 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.dp
 
 /**
  * Choices that open while a button is held. The finger slides to one and lets
@@ -50,6 +62,32 @@ class HoldMenu {
 
 @Composable
 fun rememberHoldMenu(): HoldMenu = remember { HoldMenu() }
+
+/**
+ * Takes the room of [wide] by [high], but feels a finger [beside] and [above]
+ * that on every side: a thumb comes from the side and without looking. What
+ * begins here is never the phone's own swipe back from the edge of the screen,
+ * which holding and sliding would otherwise often be taken for.
+ */
+fun Modifier.feels(wide: Dp, high: Dp, beside: Dp, above: Dp): Modifier = layout { measurable, _ ->
+    val it = measurable.measure(Constraints.fixed((wide + beside * 2).roundToPx(), (high + above * 2).roundToPx()))
+    layout(wide.roundToPx(), high.roundToPx()) { it.place(-beside.roundToPx(), -above.roundToPx()) }
+}.systemGestureExclusion()
+
+/**
+ * How far in from the edge of the screen something held has to be, to lie clear
+ * of the strip where the phone listens for a swipe back. How wide that is is up
+ * to the phone and its settings. [already] is what lies between anyway.
+ */
+@Composable
+fun clearOfEdge(end: Boolean, already: Dp = 0.dp): Dp {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val right = end == (direction == LayoutDirection.Ltr)
+    fun WindowInsets.side() = if (right) getRight(density, direction) else getLeft(density, direction)
+    val strip = density.run { (WindowInsets.systemGestures.side() - WindowInsets.safeDrawing.side()).toDp() }
+    return (strip + 4.dp - already).coerceAtLeast(0.dp)
+}
 
 /** One of the choices of [menu]. */
 fun Modifier.choice(menu: HoldMenu, n: Int): Modifier = onGloballyPositioned { menu.places[n] = it.boundsInRoot() }

@@ -41,7 +41,7 @@ object Showcase {
 
     fun session(context: Context, name: String): TableSession? = when (name) {
         "mid" -> online(3) { play(die = 4, mover = 1) }
-        "theirs" -> online(3) { play(die = 0, mover = 2) }
+        "theirs", "lesson", "lessonlines" -> online(3) { play(die = 0, mover = 2) }
         "myroll" -> online(3) { play(die = 0, mover = 1) }
         "two" -> online(1) {
             seat(0, 20, 33, YARD, YARD)

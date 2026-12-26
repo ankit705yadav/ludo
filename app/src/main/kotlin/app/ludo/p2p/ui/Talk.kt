@@ -39,14 +39,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -69,6 +72,7 @@ import app.ludo.p2p.game.Bubble
 import app.ludo.p2p.game.GameController
 import app.ludo.p2p.game.watch
 import app.ludo.p2p.look.Dye
+import kotlinx.coroutines.delay
 import ludo.core.net.Chat
 import ludo.core.net.ChatLine
 import ludo.core.net.VoiceNote
@@ -82,10 +86,12 @@ internal val TALK = 76.dp
  * Under the cloth in a game with friends: a face to pull, the chat, and the
  * microphone. Each can be held. The faces and the lines most often said open
  * over the finger, which slides to one and lets go, and the microphone listens
- * for as long as it is held. [room] is how much of the screen lies above.
+ * for as long as it is held. [room] is how much of the screen lies above, and
+ * [start] and [end] how far the buttons keep from its sides. If the time is
+ * right to [teach], a player new to this is shown it once.
  */
 @Composable
-fun TalkBar(controller: GameController, room: Dp, onChat: () -> Unit) {
+fun TalkBar(controller: GameController, room: Dp, start: Dp, end: Dp, teach: Boolean, onChat: () -> Unit) {
     var pinned by rememberSaveable { mutableStateOf(false) }
     val session = controller.session
     val can = watch(controller) { it.session.canTalk() }
@@ -103,20 +109,40 @@ fun TalkBar(controller: GameController, room: Dp, onChat: () -> Unit) {
     val fit = linesFor(mine, room)
     if (pinned) BackHandler { pinned = false }
 
+    // What is being taught, or -1.
+    val settings = controller.settings
+    val next = settings.taught.takeIf { teach && can && !recording && (it == 0 || it == 1 && fit.isNotEmpty()) } ?: -1
+    val lesson by produceState(-1, next) {
+        // Whatever was just sent is seen first.
+        value = -1
+        if (next >= 0) delay(1_300)
+        value = next
+    }
+    val demo = remember(lesson) { HoldMenu() }
+    val hand = remember(lesson) { Hand() }
+    var faceAt by remember { mutableStateOf(Rect.Zero) }
+    var chatAt by remember { mutableStateOf(Rect.Zero) }
+    val busy = pinned || faces.held || lines.held
+    fun Modifier.asideFrom(step: Int) = if (lesson < 0 || lesson == step) this else graphicsLayer { alpha = 0.3f }
+
     Box(Modifier.fillMaxWidth()) {
+        if (lesson >= 0) Dimmed()
         Row(
-            Modifier.fillMaxWidth().height(TALK).padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().height(TALK).padding(start = start, end = end, top = 8.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (recording) {
                 RecordingStrip(controller, slide, Modifier.weight(1f).height(54.dp))
             } else {
-                Row(
+                Box(
                     Modifier
-                        .fillMaxHeight()
-                        .alpha(if (can) 1f else 0.5f)
-                        .holds(faces, can, onTap = { if (can) pinned = !pinned }, onChoose = pull)
+                        .feels(FACE, 60.dp, beside = 14.dp, above = 8.dp)
+                        .onGloballyPositioned { faceAt = it.boundsInRoot() }
+                        .holds(faces, can, onTap = { if (can) pinned = !pinned }) {
+                            pull(it)
+                            settings.learned(0)
+                        }
                         .clearAndSetSemantics {
                             role = Role.Button
                             contentDescription = "Send a reaction"
@@ -131,31 +157,39 @@ fun TalkBar(controller: GameController, room: Dp, onChat: () -> Unit) {
                                 }
                             }
                         },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    EmojiView(reactions.first(), 44.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("React", style = Type.Button, color = Ink.Ivory)
-                }
+                    contentAlignment = Alignment.Center,
+                ) { EmojiView(reactions.first(), FACE, Modifier.graphicsLayer { alpha = if (!can) 0.5f else if (lesson == 1) 0.3f else 1f }) }
                 ChatStrip(
                     controller,
                     Modifier
                         .weight(1f)
                         .height(54.dp)
+                        .asideFrom(1)
                         .patch()
-                        .holds(lines, can && fit.isNotEmpty(), onTap = onChat, onChoose = { n -> fit.getOrNull(n)?.let(say) }),
+                        .onGloballyPositioned { chatAt = it.boundsInRoot() }
+                        .holds(lines, can && fit.isNotEmpty(), onTap = onChat) { n ->
+                            fit.getOrNull(n)?.let(say)
+                            settings.learned(1)
+                        },
                     onChat, say,
                 )
             }
-            MicButton(controller, slide, edge = 12.dp)
+            Box(Modifier.asideFrom(2)) { MicButton(controller, slide) }
         }
 
         // Laid over whatever is above the bar, which keeps its place.
         if (pinned || faces.held) Above { Faces(faces, reactions, pull, Modifier.align(Alignment.BottomStart)) }
         if (lines.held && fit.isNotEmpty()) Above { Presets(lines, fit, Modifier.align(Alignment.BottomEnd)) }
-        if (controller.hint != null && !lines.held && !faces.held) Above { HintView(controller, Modifier.align(Alignment.BottomEnd)) }
+        if (lesson >= 0 && !busy) {
+            Above { Lesson(lesson, demo, reactions, fit, onDone = { settings.learned(lesson) }) }
+            HandView(hand, demo, from = { if (lesson == 0) faceAt else chatAt }, to = if (lesson == 0) 2 else (fit.size.coerceAtMost(LINES_TAUGHT) - 2).coerceAtLeast(0))
+        }
+        if (controller.hint != null && lesson < 0 && !lines.held && !faces.held) Above { HintView(controller, Modifier.align(Alignment.BottomEnd)) }
     }
 }
+
+/** The face that is held for the others. */
+private val FACE = 48.dp
 
 private const val TOO_FAST = "That was a lot at once. Wait a few seconds and send it again."
 
@@ -215,7 +249,7 @@ private fun ChatStrip(controller: GameController, modifier: Modifier, onChat: ()
 
 /** The reactions in a row: to slide along while the button is held, or to tap after it was tapped. */
 @Composable
-private fun Faces(menu: HoldMenu, reactions: List<String>, onPull: (Int) -> Unit, modifier: Modifier) {
+internal fun Faces(menu: HoldMenu, reactions: List<String>, onPull: (Int) -> Unit, modifier: Modifier) {
     Box(modifier.widthIn(max = 420.dp).fillMaxWidth()) {
         // Beside the faces and not round them: a patch keeps its picture, and would cut off a face that grows out of it.
         Box(Modifier.matchParentSize().patch(corner = 16.dp))
@@ -254,7 +288,7 @@ private fun linesFor(lines: List<String>, room: Dp): List<String> {
 }
 
 @Composable
-private fun Presets(menu: HoldMenu, lines: List<String>, modifier: Modifier) {
+internal fun Presets(menu: HoldMenu, lines: List<String>, modifier: Modifier) {
     val each = max(46.dp, LocalDensity.current.run { Type.Body.lineHeight.toDp() } + 18.dp)
     Column(modifier.width(IntrinsicSize.Max).patch(corner = 16.dp).padding(10.dp)) {
         lines.forEachIndexed { n, line ->
@@ -377,7 +411,8 @@ fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft
         val quick = controller.settings.lines
         if (empty && talk && !recording && quick.isNotEmpty()) Quick(quick) { session.say(it).let { sent -> tooFast = !sent && session.canTalk() } }
         controller.hint?.let { HintView(controller, Modifier.padding(top = 8.dp)) }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The cloth itself is 24 dp from the side to here.
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = clearOfEdge(end = true, already = 24.dp)), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 OutlinedTextField(
                     value = draft,
@@ -399,7 +434,7 @@ fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft
             Spacer(Modifier.width(10.dp))
             // There is nothing to send while nothing is written, so until then it is the microphone's place.
             if (empty) {
-                MicButton(controller, slide, edge = 24.dp, ink = Ink.Ivory, cloth = Dye.TABLE_LIFT)
+                MicButton(controller, slide, ink = Ink.Ivory, cloth = Dye.TABLE_LIFT)
             } else {
                 OtherButton("Send", onClick = send, modifier = Modifier.width(92.dp), enabled = talk && Chat.clean(draft) != null)
             }

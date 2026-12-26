@@ -50,7 +50,7 @@ fun SettingsScreen(settings: Settings, updater: Updater, onBack: () -> Unit) = P
     Part("Sound") {
         SoundSwitches(settings, voices = true, ink = Ink.Ivory, quiet = Ink.Quiet)
     }
-    Part("Your reactions", "They open when you tap or hold React during a game. Tap one to change it.") {
+    Part("Your reactions", "They open when you tap or hold the emoji beside Chat during a game. Tap one to change it.") {
         Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(top = 4.dp)) {
             settings.reactions.forEachIndexed { n, emoji ->
                 Box(

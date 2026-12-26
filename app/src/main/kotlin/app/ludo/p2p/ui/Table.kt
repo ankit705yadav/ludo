@@ -178,7 +178,16 @@ internal fun Table(controller: GameController, status: Status, onLeave: () -> Un
             }
             if (blocking != null) LinkButton("Remove ${session.nameOf(blocking)} from the game", onClick = { removing = blocking })
         }
-        val talk = @Composable { if (!local) TalkBar(controller, maxHeight - TALK, onChat = { chatting = true }) }
+        val talk = @Composable {
+            // On its side the bar stands in the right half, and keeps the margin of that.
+            if (!local) TalkBar(
+                controller, maxHeight - TALK,
+                start = if (beside) 12.dp else max(12.dp, clearOfEdge(end = false)),
+                end = if (beside) max(12.dp, clearOfEdge(end = true, already = 12.dp)) else max(12.dp, clearOfEdge(end = true)),
+                teach = controller.teaches && controller.laid && !leaving && !finished,
+                onChat = { chatting = true },
+            )
+        }
 
         if (beside) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {

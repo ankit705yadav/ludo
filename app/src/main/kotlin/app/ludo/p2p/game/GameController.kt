@@ -115,6 +115,10 @@ class GameController(
         }
     }
 
+    /** A new player may be shown how to hold and slide. Not under a test, unless that is what is being looked at. */
+    val teaches: Boolean get() = showLessons && test == null
+    var showLessons = shown == null
+
     val stage = Stage { sound, rate ->
         if (foreground) {
             sfx.play(sound, rate = rate)

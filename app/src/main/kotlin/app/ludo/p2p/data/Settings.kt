@@ -2,6 +2,7 @@ package app.ludo.p2p.data
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
@@ -23,13 +24,27 @@ class Settings(context: Context) {
     var aloud by mutableStateOf(prefs.getBoolean(ALOUD, true))
         private set
 
-    /** What opens when React is held or tapped, from left to right. */
+    /** How much has been shown of holding and sliding: 0 nothing, 1 the reactions, 2 the lines as well. */
+    var taught by mutableIntStateOf(prefs.getInt(TAUGHT, 0))
+        private set
+
+    /** What opens when the reactions are held or tapped, from left to right. */
     var reactions by mutableStateOf(prefs.getString(REACTIONS, null)?.let(Reactions::read) ?: Reactions.FIRST)
         private set
 
     /** The lines that open when the chat is held, the one nearest the thumb first. */
     var lines by mutableStateOf(prefs.getString(LINES, null)?.let(Lines::read) ?: Lines.FIRST)
         private set
+
+    /** Lesson [step] was seen or done, and is not shown again. */
+    fun learned(step: Int) {
+        if (taught == step) teachFrom(step + 1)
+    }
+
+    fun teachFrom(step: Int) {
+        taught = step
+        prefs.edit { putInt(TAUGHT, step) }
+    }
 
     fun chooseSounds(on: Boolean) {
         sounds = on
@@ -68,6 +83,7 @@ class Settings(context: Context) {
         const val ALOUD = "aloud"
         const val LINES = "lines"
         const val REACTIONS = "reactions"
+        const val TAUGHT = "taught"
     }
 }
 

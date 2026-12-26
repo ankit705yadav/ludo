@@ -171,7 +171,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
         val table = Showcase.session(getApplication(), what) ?: return
         val mode = if (table is HostSession) Mode.HOST else if (table is GuestSession) Mode.GUEST else Mode.LOCAL
-        controller = GameController(getApplication(), mode, store, identity, settings, null, null, shown = table)
+        controller = GameController(getApplication(), mode, store, identity, settings, null, null, shown = table).apply { showLessons = what.startsWith("lesson") }
+        if (what.startsWith("lesson")) settings.teachFrom(if (what == "lessonlines") 1 else 0)
         screen = Screen.GAME
         if (visible) controller?.foreground()
     }
