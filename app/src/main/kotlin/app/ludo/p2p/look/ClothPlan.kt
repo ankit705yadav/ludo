@@ -13,8 +13,8 @@ class Place(val x: Float, val y: Float)
  * this, so what is sewn and what is laid on top always meet.
  *
  * [cell] is one board square in pixels. [strip] is the height of the
- * embroidery in squares, which is what gives way on a short screen. [view] is
- * the seat at the bottom left.
+ * embroidery in squares, which is what gives way on a short screen, and is not
+ * there at all at 0. [view] is the seat at the bottom left.
  */
 data class ClothPlan(val cell: Float, val strip: Float, val view: Int) {
     val width = ACROSS * cell

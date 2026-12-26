@@ -15,12 +15,13 @@ class LinesTest {
         assertEquals(listOf("a", "b", "c"), Lines.changed(two, 2, "c"))
         assertEquals("nothing to add", two, Lines.changed(two, 2, " "))
         assertEquals(emptyList<String>(), Lines.changed(listOf("a"), 0, ""))
-        assertEquals("full", Lines.FIRST, Lines.changed(Lines.FIRST, Lines.MOST, "one more"))
+        val full = List(Lines.MOST) { "$it" }
+        assertEquals("full", full, Lines.changed(full, Lines.MOST, "one more"))
     }
 
     @Test
     fun everyLineCanBeSentAsItStands() {
-        assertEquals(Lines.MOST, Lines.FIRST.size)
+        assertTrue("room for one of their own", Lines.FIRST.size < Lines.MOST)
         val long = "x".repeat(Lines.LONGEST - 1) + "\uD83D\uDE00"
         for (line in Lines.FIRST + listOf(long, "\uD83D\uDC4D\uD83C\uDFFD haan!", "\u0936\u093E\u092C\u093E\u0936").map { Lines.clean(it)!! }) {
             assertEquals(line, Chat.clean(line))

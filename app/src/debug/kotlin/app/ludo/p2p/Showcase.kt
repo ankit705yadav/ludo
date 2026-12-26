@@ -3,6 +3,7 @@ package app.ludo.p2p
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import app.ludo.p2p.data.Reactions
 import ludo.core.match.GuestSession
 import ludo.core.match.HostSession
 import ludo.core.match.LocalSession
@@ -10,7 +11,6 @@ import ludo.core.match.MemoryKeeper
 import ludo.core.match.SavedPlayer
 import ludo.core.match.SavedTable
 import ludo.core.match.TableSession
-import ludo.core.net.Face
 import ludo.core.net.MemoryHub
 import ludo.core.net.toDto
 import ludo.core.rules.GameState
@@ -237,10 +237,10 @@ object Showcase {
     }
 
     private fun react(mine: TableSession) = later {
-        others[0].react(Face.LAUGH)
-        others[1].react(Face.WOW)
-        others[2].react(Face.CRY)
-        mine.react(Face.PLEASE)
+        others[0].react(Reactions.FIRST[0])
+        others[1].react(Reactions.FIRST[2])
+        others[2].react(Reactions.FIRST[1])
+        mine.react(Reactions.FIRST[3])
     }
 
     private val handler = Handler(Looper.getMainLooper())

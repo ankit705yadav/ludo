@@ -3,7 +3,7 @@ package ludo.core.match
 import ludo.core.dice.FairDice
 import ludo.core.net.Chat
 import ludo.core.net.ChatLine
-import ludo.core.net.Face
+import ludo.core.net.Emoji
 import ludo.core.net.Msg
 import ludo.core.net.Names
 import ludo.core.net.Pace
@@ -41,6 +41,8 @@ class GuestSession(
     private val forgery: Forgery? = null,
     /** Only ever false in a test: an app from before voice notes. */
     private val voice: Boolean = true,
+    /** Only ever false in a test: an app from before 0.8.0. */
+    private val emoji: Boolean = true,
     clock: () -> Long = System::nanoTime,
 ) : TableSession(), Transport.Listener {
 
@@ -76,6 +78,7 @@ class GuestSession(
     private val pieces = Pieces()
     private val notePace = Pace(VoiceNote.MOST, VoiceNote.WINDOW_NANOS, clock)
     private var hostVoice = false
+    private var hostEmoji = false
 
     // What this phone has already sent for the roll in flight on this connection.
     private var sentCommit = 0
@@ -165,9 +168,13 @@ class GuestSession(
         return true
     }
 
-    override fun react(face: Face): Boolean {
+    override fun react(emoji: String): Boolean {
+        val old = Emoji.OLD.indexOf(emoji)
+        if (!Emoji.isOne(emoji)) return false
+        // A host that does not know it can still pass it on as something said.
+        if (old < 0 && !hostEmoji) return say(emoji)
         if (!canTalk() || !pace.take()) return false
-        send(Msg.AskReact(face.ordinal))
+        send(Msg.AskReact(old, emoji))
         return true
     }
 
@@ -229,8 +236,8 @@ class GuestSession(
             is Msg.Said -> if (synced) hear(msg.line)
             is Msg.Note -> if (synced) onNote(msg)
             is Msg.Reacted -> {
-                val face = Face.entries.getOrNull(msg.face)
-                if (face == null || !seated(msg.seat)) refused++ else listener?.onReacted(msg.seat, face)
+                val shown = Emoji.read(msg.face, if (emoji) msg.emoji else "")
+                if (shown == null || !seated(msg.seat)) refused++ else listener?.onReacted(msg.seat, shown)
             }
             is Msg.Refused -> {
                 refusal = msg.why
@@ -243,7 +250,7 @@ class GuestSession(
 
     private fun hello() {
         val s = state
-        send(Msg.Hello(rulesVersion, myName, matchId, s?.seq ?: 0, s?.hash() ?: 0L, voice))
+        send(Msg.Hello(rulesVersion, myName, matchId, s?.seq ?: 0, s?.hash() ?: 0L, voice, emoji))
     }
 
     private fun onFull(msg: Msg.Full) {
@@ -273,6 +280,7 @@ class GuestSession(
         synced = true
         admitted = true
         hostVoice = msg.voice
+        hostEmoji = msg.emoji
         askedAt = -1
         sentCommit = 0
         sentNonce = 0

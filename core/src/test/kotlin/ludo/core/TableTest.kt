@@ -14,7 +14,7 @@ import ludo.core.match.SavedTable
 import ludo.core.match.TableSession
 import ludo.core.net.Chat
 import ludo.core.net.ChatLine
-import ludo.core.net.Face
+import ludo.core.net.Emoji
 import ludo.core.net.MemoryHub
 import ludo.core.net.Msg
 import ludo.core.net.Names
@@ -59,17 +59,17 @@ class TableTest {
             heard += "${line.seat}: ${line.text}"
         }
 
-        override fun onReacted(seat: Int, face: Face) {
-            heard += "$seat $face"
+        override fun onReacted(seat: Int, emoji: String) {
+            heard += "$seat $emoji"
         }
     }
 
-    private class Table(guests: Int, start: Boolean = true, crookedHost: Boolean = false, hostVoice: Boolean = true, private val mute: Set<String> = emptySet()) {
+    private class Table(guests: Int, start: Boolean = true, crookedHost: Boolean = false, hostVoice: Boolean = true, hostEmoji: Boolean = true, private val mute: Set<String> = emptySet(), private val old: Set<String> = emptySet()) {
         val net = MemoryHub()
         val hostKeeper = MemoryKeeper()
         var now = 0L
         var host = HostSession(
-            net.host, "host", "Hana", 42L, null, hostKeeper, forgery = if (crookedHost) Halves.SIXES else null, voice = hostVoice, clock = { now },
+            net.host, "host", "Hana", 42L, null, hostKeeper, forgery = if (crookedHost) Halves.SIXES else null, voice = hostVoice, emoji = hostEmoji, clock = { now },
         )
         val phones = (1..guests).map { Phone("g$it") }
         val rng = Rng(3)
@@ -86,7 +86,7 @@ class TableTest {
 
         fun sitDown(p: Phone, version: Int = RULES_VERSION, cheat: Boolean = false) {
             p.line = net.guest(p.id)
-            p.session = GuestSession(p.line, "Name ${p.id}", p.keeper.saved, p.keeper, version, if (cheat) Halves.SIXES else null, voice = p.id !in mute) { now }
+            p.session = GuestSession(p.line, "Name ${p.id}", p.keeper.saved, p.keeper, version, if (cheat) Halves.SIXES else null, voice = p.id !in mute, emoji = p.id !in old) { now }
             p.line.connect()
         }
 
@@ -575,9 +575,9 @@ class TableTest {
         assertTrue(t.phones[0].session.isSending(t.phones[0].session.chat.single()))
         t.net.pump()
         assertTrue(t.host.say("Nice"))
-        assertTrue(t.phones[1].session.react(Face.PLEASE))
+        assertTrue(t.phones[1].session.react("\uD83D\uDE4F"))
         t.net.pump()
-        for (e in ears) assertEquals(listOf("1: shabash, yaar", "0: Nice", "2 PLEASE"), e.heard)
+        for (e in ears) assertEquals(listOf("1: shabash, yaar", "0: Nice", "2 \uD83D\uDE4F"), e.heard)
         for (s in t.sessions) assertEquals(t.host.chat, s.chat)
         assertFalse(t.phones[0].session.isSending(t.phones[0].session.chat.first()))
         t.play(20)
@@ -593,7 +593,7 @@ class TableTest {
         t.net.pump()
         t.net.drop(away.id)
         t.host.say("while you were gone")
-        t.phones[1].session.react(Face.WOW)
+        t.phones[1].session.react("\uD83D\uDE2E")
         t.net.pump()
         away.line.connect()
         t.net.pump()
@@ -637,7 +637,7 @@ class TableTest {
         repeat(Chat.MOST) { assertTrue(p.say("$it")) }
         t.net.pump()
         assertFalse(p.say("too much"))
-        assertFalse(p.react(Face.ANGRY))
+        assertFalse(p.react("\uD83D\uDE21"))
         t.now += Chat.WINDOW_NANOS
         assertTrue(p.say("better"))
         t.net.pump()
@@ -659,17 +659,87 @@ class TableTest {
     fun improperTalkIsRefused() {
         val t = Table(2)
         val g = t.phones[0]
-        val bad = listOf(Msg.AskSay(1, ""), Msg.AskSay(2, "x".repeat(Chat.MAX + 1)), Msg.AskSay(3, "\u202Eevil"), Msg.AskReact(99), Msg.AskReact(-1))
+        val bad = listOf(Msg.AskSay(1, ""), Msg.AskSay(2, "x".repeat(Chat.MAX + 1)), Msg.AskSay(3, "\u202Eevil"), Msg.AskReact(99), Msg.AskReact(-1), Msg.AskReact(-1, "hi"), Msg.AskReact(0, "$SMIRK$SMIRK"))
         for (m in bad) g.line.send(Protocol.encode(m))
         t.net.pump()
         assertEquals(bad.size, t.host.refused)
         // Nor does a guest take it from a host. Seat 3 is empty.
-        val worse = listOf(Msg.Said(ChatLine(3, 1, "ghost")), Msg.Said(ChatLine(0, 1, "a\nb")), Msg.Reacted(3, 0), Msg.Reacted(0, 99))
+        val worse = listOf(Msg.Said(ChatLine(3, 1, "ghost")), Msg.Said(ChatLine(0, 1, "a\nb")), Msg.Reacted(3, 0), Msg.Reacted(0, 99), Msg.Reacted(0, -1, "x"))
         for (m in worse) t.net.host.send(g.id, Protocol.encode(m))
         t.net.pump()
         assertEquals(worse.size, g.session.refused)
         for (s in t.sessions) assertEquals(emptyList<ChatLine>(), s.chat)
         assertFalse("no table yet", Table(1, start = false).host.say("hello"))
+    }
+
+    @Test
+    fun anyEmojiGoesRoundTheTable() {
+        val t = Table(3)
+        val ears = t.sessions.map(::Ear)
+        assertTrue(t.host.react(SMIRK))
+        assertTrue(t.phones[0].session.react(FAMILY))
+        for (wrong in listOf("", "hi", SMIRK + SMIRK, " $SMIRK")) for (s in t.sessions) assertFalse(wrong, s.react(wrong))
+        t.net.pump()
+        for (e in ears) assertEquals(listOf("0 $SMIRK", "1 $FAMILY"), e.heard)
+        for (s in t.sessions) assertEquals("a reaction is of the moment", emptyList<ChatLine>(), s.chat)
+        t.play(20)
+        t.assertClean()
+    }
+
+    @Test
+    fun anOlderAppHearsAnEmojiItCannotShow() {
+        val t = Table(2, old = setOf("g2"))
+        val (host, new, older) = t.sessions.map(::Ear)
+        t.host.react(SMIRK)
+        t.phones[0].session.react(SMIRK)
+        t.phones[0].session.react(Emoji.OLD[4])
+        t.net.pump()
+        for (e in listOf(host, new)) assertEquals(listOf("0 $SMIRK", "1 $SMIRK", "1 ${Emoji.OLD[4]}"), e.heard)
+        assertEquals(listOf("0: $SMIRK", "1: $SMIRK", "1 ${Emoji.OLD[4]}"), older.heard)
+        // Only on that phone, and only until it hears the whole record again.
+        assertEquals(emptyList<ChatLine>(), t.host.chat)
+        t.phones[1].let { p ->
+            t.net.drop(p.id)
+            p.line.connect()
+            t.net.pump()
+            assertEquals(emptyList<ChatLine>(), p.session.chat)
+        }
+        t.play(20)
+        t.assertClean()
+    }
+
+    @Test
+    fun anOlderHostPassesAnEmojiOnAsWords() {
+        val t = Table(2, hostEmoji = false, old = setOf("g2"))
+        val ears = t.sessions.map(::Ear)
+        t.phones[0].session.react(SMIRK)
+        t.phones[0].session.react(Emoji.OLD[2])
+        t.net.pump()
+        for (e in ears) assertEquals(listOf("1: $SMIRK", "1 ${Emoji.OLD[2]}"), e.heard)
+        t.play(20)
+        t.assertClean()
+    }
+
+    @Test
+    fun oneEmojiIsToldFromAnythingElse() {
+        val each = listOf(
+            SMIRK, FAMILY, "\uD83D\uDC4D\uD83C\uDFFD", "\u2764\uFE0F", "\u2764\uFE0F\u200D\uD83D\uDD25", "\uD83C\uDDEE\uD83C\uDDF3", "1\uFE0F\u20E3", "\u2B50",
+            // England, and two people kissing, each with a skin tone.
+            "\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F",
+            "\uD83D\uDC69\uD83C\uDFFD\u200D\u2764\uFE0F\u200D\uD83D\uDC8B\u200D\uD83D\uDC68\uD83C\uDFFE",
+        ) + Emoji.OLD
+        for (e in each) {
+            assertTrue(e, Emoji.isOne(e))
+            assertEquals(e, Chat.clean(e))
+            assertEquals(e, Emoji.first("so $e$SMIRK"))
+            for (not in listOf("$e$e", "$e ", "a$e", e + "a")) assertFalse(not, Emoji.isOne(not))
+        }
+        for (none in listOf("", " ", "a", "7", "#", "\u0928\u092E", "\uD83C\uDDEE", "\uD83D", "\uDE0F", "\u200D", "\uFE0F")) {
+            assertNull(none, Emoji.first(none))
+            assertFalse(none, Emoji.isOne(none))
+        }
+        assertEquals("a joiner with nothing after it", SMIRK, Emoji.first("$SMIRK\u200D"))
+        assertNull("no end to it", Emoji.first(List(30) { SMIRK }.joinToString("\u200D")))
     }
 
     @Test
@@ -957,5 +1027,10 @@ class TableTest {
         assertEquals("evil", Names.clean("\u202Eevil"))
         assertEquals("abcdefghijk", Names.clean("abcdefghijk\uD83D\uDE00"))
         assertEquals(Names.clean("abcdefghijk\uD83D\uDE00"), Names.clean(Names.clean("abcdefghijk\uD83D\uDE00")))
+    }
+
+    private companion object {
+        const val SMIRK = "\uD83D\uDE0F"
+        const val FAMILY = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66"
     }
 }

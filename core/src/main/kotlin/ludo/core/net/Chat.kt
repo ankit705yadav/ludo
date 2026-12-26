@@ -11,17 +11,6 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class ChatLine(val seat: Int, val ref: Int, val text: String, val note: Int = 0)
 
-/** The faces a player can pull. They travel by position, so add new ones at the end. */
-enum class Face(val emoji: String, val says: String) {
-    THUMB("\uD83D\uDC4D", "Thumbs up"),
-    /** Up to 0.3.2 this place was clapping, which is what an older app still shows. */
-    PLEASE("\uD83D\uDE4F", "Please"),
-    LAUGH("\uD83D\uDE02", "Laughing"),
-    WOW("\uD83D\uDE2E", "Surprised"),
-    CRY("\uD83D\uDE2D", "Crying"),
-    ANGRY("\uD83D\uDE21", "Angry"),
-}
-
 object Chat {
     const val MAX = 140
 

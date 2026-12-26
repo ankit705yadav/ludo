@@ -94,6 +94,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 import ludo.core.rules.Board
 import ludo.core.rules.Cell
 import ludo.core.rules.GameState
@@ -163,7 +164,7 @@ private fun homeSpot(plan: ClothPlan, seat: Int, sewn: Int): Place {
  */
 @Composable
 fun ClothView(controller: GameController, plan: ClothPlan, modifier: Modifier = Modifier, closing: Boolean = false, onClosed: () -> Unit = {}) {
-    val table = watch(controller) { it.session.state?.let { s -> Setting((0 until SEATS).filter { n -> s.inGame[n] }.toSet(), borderSeed(s.matchId, s.game)) } } ?: return
+    val table = watch(controller, ::setting) ?: return
     val sewn by rememberCloth(plan, table.seats, table.border)
     val kit by rememberKit(plan.cell)
     val px = LocalDensity.current
@@ -269,6 +270,24 @@ private fun DrawScope.drawUndyed(plan: ClothPlan, seats: Set<Int>, taken: Float)
 
 /** Who the cloth is laid for, and which one it is. */
 private data class Setting(val seats: Set<Int>, val border: Long)
+
+private fun setting(controller: GameController): Setting? =
+    controller.session.state?.let { s -> Setting((0 until SEATS).filter { s.inGame[it] }.toSet(), borderSeed(s.matchId, s.game)) }
+
+/**
+ * Have the cloth for [next] ready before it is wanted, since it takes a moment
+ * to sew. Only one thing is sewn at a time, so everything that belongs on the
+ * screen [now] goes first, the names included.
+ */
+@Composable
+internal fun SewnAhead(controller: GameController, now: ClothPlan, next: ClothPlan) {
+    val table = watch(controller, ::setting) ?: return
+    LaunchedEffect(now, next, table) {
+        Studio.cloth(now, table.seats, table.border)
+        delay(2_000)
+        Studio.cloth(next, table.seats, table.border)
+    }
+}
 
 /**
  * Something worked out from the match, refreshed with every event but telling

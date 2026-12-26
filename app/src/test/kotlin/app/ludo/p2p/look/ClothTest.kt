@@ -35,6 +35,17 @@ class ClothTest {
         keep(ClothPainter(ClothPlan(65f, 1.75f, 0), setOf(0, 2), 43L).paint(), "cloth2")
     }
 
+    /** The cloth that is under the match while the chat is open. */
+    @Test
+    fun withoutItsBorderTheBoardIsTheSame() {
+        val bare = small.copy(strip = 0f)
+        assertEquals(small.height - 2 * small.strip * small.cell, bare.height, 0.01f)
+        assertEquals(small.boardBottom - small.boardTop, bare.boardBottom - bare.boardTop, 0.01f)
+        val one = ClothPainter(bare, everyone, 42L).paint()
+        assertArrayEquals("nothing left of the border", one.pixels, ClothPainter(bare, everyone, 43L).paint().pixels)
+        keep(ClothPainter(ClothPlan(65f, 0f, 1), everyone, 42L).paint(), "bare")
+    }
+
     @Test
     fun aPieceIsMarkedExactlyWhereItCannotBeSentBack() {
         for (seat in 0 until SEATS) for (step in 0 until HOME) {

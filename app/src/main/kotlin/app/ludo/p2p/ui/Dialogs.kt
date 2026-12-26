@@ -1,9 +1,12 @@
 package app.ludo.p2p.ui
 
+import android.graphics.Paint
 import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -40,6 +43,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -54,9 +59,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogWindowProvider
 import app.ludo.p2p.data.Lines
 import app.ludo.p2p.data.QrCode
+import app.ludo.p2p.data.Reactions
 import app.ludo.p2p.data.Settings
 import app.ludo.p2p.look.Dye
 import kotlin.math.floor
+import ludo.core.net.Emoji
 import ludo.core.net.Names
 
 /** A question pinned over everything else on a piece of cloth of its own. */
@@ -150,6 +157,44 @@ fun LineDialog(current: String?, onDone: (String?) -> Unit) {
             LinkButton("Cancel", onClick = { onDone(null) }, ink = Ink.Iron)
         }
     }
+}
+
+/** Another emoji for the place of [current]. Answers with it as soon as it is chosen, or null when dismissed. */
+@Composable
+fun ReactionDialog(current: String, onDone: (String?) -> Unit) = Pinned("Change $current", { onDone(null) }) {
+    // An older phone does not have a picture for every one of them.
+    val many = remember { Paint().let { p -> Reactions.MANY.filter(p::hasGlyph) } }
+    var typed by rememberSaveable { mutableStateOf("") }
+    for (row in many.chunked(6)) {
+        Row(Modifier.fillMaxWidth()) {
+            for (emoji in row) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .then(if (emoji == current) Modifier.background(Ink.Cotton) else Modifier)
+                        .clickable(role = Role.Button) { onDone(emoji) }
+                        .clearAndSetSemantics { contentDescription = emoji },
+                    contentAlignment = Alignment.Center,
+                ) { EmojiView(emoji, 34.dp) }
+            }
+            repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    OutlinedTextField(
+        value = typed,
+        onValueChange = { text -> Emoji.first(text)?.let(onDone) ?: run { typed = text.take(Lines.LONGEST) } },
+        label = { Text("Any other, from your keyboard") },
+        supportingText = if (typed.isBlank()) null else { { Text("That is not an emoji.", style = Type.Small, color = Ink.Iron) } },
+        singleLine = true,
+        textStyle = Type.Body,
+        colors = onCloth(),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(6.dp))
+    LinkButton("Cancel", onClick = { onDone(null) }, modifier = Modifier.align(Alignment.CenterHorizontally), ink = Ink.Iron)
 }
 
 /** The sound switches, over a game that goes on. */

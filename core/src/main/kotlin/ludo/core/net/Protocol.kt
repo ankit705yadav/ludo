@@ -123,6 +123,8 @@ sealed class Msg {
         val hash: Long = 0,
         /** This app can play voice notes. Those before 0.5.0 cannot. */
         val voice: Boolean = false,
+        /** This app can show any emoji as a reaction. Those before 0.8.0 know only [Emoji.OLD]. */
+        val emoji: Boolean = false,
     ) : Msg()
 
     @Serializable
@@ -150,10 +152,10 @@ sealed class Msg {
     @SerialName("say?")
     class AskSay(val ref: Int, val text: String) : Msg()
 
-    /** [face] is a position in [Face]. */
+    /** [face] is the position of [emoji] in [Emoji.OLD], for an app that knows no other, or -1. See [Emoji.read]. */
     @Serializable
     @SerialName("react?")
-    class AskReact(val face: Int) : Msg()
+    class AskReact(val face: Int, val emoji: String = "") : Msg()
 
     /** A voice note, a piece at a time. */
     @Serializable
@@ -185,6 +187,8 @@ sealed class Msg {
         val chat: List<ChatLine> = emptyList(),
         /** This app can pass voice notes on. */
         val voice: Boolean = false,
+        /** This app can pass any emoji on as a reaction. */
+        val emoji: Boolean = false,
     ) : Msg()
 
     /** Event number [seq] and the hash of the state it leaves. */
@@ -207,7 +211,7 @@ sealed class Msg {
 
     @Serializable
     @SerialName("reacted")
-    class Reacted(val seat: Int, val face: Int) : Msg()
+    class Reacted(val seat: Int, val face: Int, val emoji: String = "") : Msg()
 
     /** How the host reaches each seat, for the connection details. */
     @Serializable

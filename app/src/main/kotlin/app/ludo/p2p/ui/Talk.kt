@@ -71,10 +71,12 @@ import app.ludo.p2p.game.watch
 import app.ludo.p2p.look.Dye
 import ludo.core.net.Chat
 import ludo.core.net.ChatLine
-import ludo.core.net.Face
 import ludo.core.net.VoiceNote
 
 private val Pill = RoundedCornerShape(12.dp)
+
+/** How much of the screen the bar takes. */
+internal val TALK = 76.dp
 
 /**
  * Under the cloth in a game with friends: a face to pull, the chat, and the
@@ -91,8 +93,9 @@ fun TalkBar(controller: GameController, room: Dp, onChat: () -> Unit) {
     val lines = rememberHoldMenu()
     val slide = remember { Slide() }
     val recording = controller.recordingSince != 0L
+    val reactions = controller.settings.reactions
     val pull = { n: Int ->
-        session.react(Face.entries[n])
+        reactions.getOrNull(n)?.let { if (!session.react(it) && session.canTalk()) controller.tell(TOO_FAST) }
         pinned = false
     }
     val say = { text: String -> if (!session.say(text) && session.canTalk()) controller.tell(TOO_FAST) }
@@ -102,12 +105,12 @@ fun TalkBar(controller: GameController, room: Dp, onChat: () -> Unit) {
 
     Box(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(52.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth().height(TALK).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (recording) {
-                RecordingStrip(controller, slide, Modifier.weight(1f).fillMaxHeight())
+                RecordingStrip(controller, slide, Modifier.weight(1f).height(54.dp))
             } else {
                 Row(
                     Modifier
@@ -121,8 +124,8 @@ fun TalkBar(controller: GameController, room: Dp, onChat: () -> Unit) {
                                 pinned = !pinned
                                 true
                             }
-                            customActions = Face.entries.mapIndexed { n, face ->
-                                CustomAccessibilityAction("Send ${face.says}") {
+                            customActions = reactions.mapIndexed { n, emoji ->
+                                CustomAccessibilityAction("Send $emoji") {
                                     pull(n)
                                     true
                                 }
@@ -130,7 +133,7 @@ fun TalkBar(controller: GameController, room: Dp, onChat: () -> Unit) {
                         },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FaceView(Face.LAUGH, 44.dp)
+                    EmojiView(reactions.first(), 44.dp)
                     Spacer(Modifier.width(6.dp))
                     Text("React", style = Type.Button, color = Ink.Ivory)
                 }
@@ -138,17 +141,17 @@ fun TalkBar(controller: GameController, room: Dp, onChat: () -> Unit) {
                     controller,
                     Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        .height(54.dp)
                         .patch()
                         .holds(lines, can && fit.isNotEmpty(), onTap = onChat, onChoose = { n -> fit.getOrNull(n)?.let(say) }),
                     onChat, say,
                 )
             }
-            MicButton(controller, slide)
+            MicButton(controller, slide, edge = 12.dp)
         }
 
         // Laid over whatever is above the bar, which keeps its place.
-        if (pinned || faces.held) Above { Faces(faces, pull, Modifier.align(Alignment.BottomStart)) }
+        if (pinned || faces.held) Above { Faces(faces, reactions, pull, Modifier.align(Alignment.BottomStart)) }
         if (lines.held && fit.isNotEmpty()) Above { Presets(lines, fit, Modifier.align(Alignment.BottomEnd)) }
         if (controller.hint != null && !lines.held && !faces.held) Above { HintView(controller, Modifier.align(Alignment.BottomEnd)) }
     }
@@ -160,7 +163,7 @@ private const val TOO_FAST = "That was a lot at once. Wait a few seconds and sen
 @Composable
 private fun BoxScope.Above(content: @Composable BoxScope.() -> Unit) {
     Box(
-        Modifier.matchParentSize().wrapContentHeight(Alignment.Bottom, unbounded = true).padding(start = 10.dp, end = 10.dp, bottom = 70.dp),
+        Modifier.matchParentSize().wrapContentHeight(Alignment.Bottom, unbounded = true).padding(start = 10.dp, end = 10.dp, bottom = TALK + 6.dp),
         content = content,
     )
 }
@@ -210,14 +213,14 @@ private fun ChatStrip(controller: GameController, modifier: Modifier, onChat: ()
     }
 }
 
-/** The six faces in a row: to slide along while the button is held, or to tap after it was tapped. */
+/** The reactions in a row: to slide along while the button is held, or to tap after it was tapped. */
 @Composable
-private fun Faces(menu: HoldMenu, onPull: (Int) -> Unit, modifier: Modifier) {
+private fun Faces(menu: HoldMenu, reactions: List<String>, onPull: (Int) -> Unit, modifier: Modifier) {
     Box(modifier.widthIn(max = 420.dp).fillMaxWidth()) {
         // Beside the faces and not round them: a patch keeps its picture, and would cut off a face that grows out of it.
         Box(Modifier.matchParentSize().patch(corner = 16.dp))
         Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Face.entries.forEachIndexed { n, face ->
+            reactions.forEachIndexed { n, emoji ->
                 val grown by animateFloatAsState(if (menu.over == n) 1.55f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
                 Box(
                     Modifier
@@ -225,12 +228,12 @@ private fun Faces(menu: HoldMenu, onPull: (Int) -> Unit, modifier: Modifier) {
                         .height(56.dp)
                         .choice(menu, n)
                         .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button) { onPull(n) }
-                        .clearAndSetSemantics { contentDescription = "Send ${face.says}" },
+                        .clearAndSetSemantics { contentDescription = "Send $emoji" },
                     contentAlignment = Alignment.Center,
                 ) {
                     // Up and out from under the fingertip.
-                    FaceView(
-                        face, 40.dp,
+                    EmojiView(
+                        emoji, 40.dp,
                         Modifier.graphicsLayer {
                             scaleX = grown
                             scaleY = grown
@@ -269,16 +272,16 @@ private fun Presets(menu: HoldMenu, lines: List<String>, modifier: Modifier) {
     }
 }
 
-/** A face as the phone draws it in any message. Its size does not follow the size of the text. */
+/** An emoji as the phone draws it in any message. Its size does not follow the size of the text. */
 @Composable
-fun FaceView(face: Face, size: Dp, modifier: Modifier = Modifier) {
+fun EmojiView(emoji: String, size: Dp, modifier: Modifier = Modifier) {
     val high = LocalDensity.current.run { (size * 0.80f).toSp() }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        Text(face.emoji, fontSize = high, lineHeight = high, softWrap = false, overflow = TextOverflow.Visible, modifier = Modifier.wrapContentSize(unbounded = true).clearAndSetSemantics {})
+        Text(emoji, fontSize = high, lineHeight = high, softWrap = false, overflow = TextOverflow.Visible, modifier = Modifier.wrapContentSize(unbounded = true).clearAndSetSemantics {})
     }
 }
 
-/** What a player just said or pulled, over their own corner of the board for a moment. Touches go through it. */
+/** What a player just said or reacted with, over their own corner of the board for a moment. Touches go through it. */
 @Composable
 fun BubbleView(controller: GameController, bubble: Bubble, name: String, seat: Int, modifier: Modifier = Modifier) {
     val pop = remember(bubble) { Animatable(0.4f) }
@@ -292,12 +295,11 @@ fun BubbleView(controller: GameController, bubble: Bubble, name: String, seat: I
                 }
                 .clearAndSetSemantics {
                     liveRegion = LiveRegionMode.Polite
-                    contentDescription = "$name: ${bubble.face?.says ?: bubble.text}"
+                    contentDescription = "$name: ${bubble.emoji ?: bubble.text}"
                 },
         ) {
-            val face = bubble.face
-            if (face != null) {
-                FaceView(face, 104.dp)
+            if (bubble.emoji != null) {
+                EmojiView(bubble.emoji, 104.dp)
             } else if (bubble.note != null) {
                 val playing = watch(controller) { it.playing == bubble.note }
                 NoteView(
@@ -320,7 +322,7 @@ fun BubbleView(controller: GameController, bubble: Bubble, name: String, seat: I
 
 /**
  * The chat, on a cloth of its own drawn up from the near edge of the table. The
- * match goes on above it, and one line keeps saying what it is waiting for.
+ * match goes on above it. [notice] is what the player has to know meanwhile, if anything.
  */
 @Composable
 fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft: (String) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
@@ -331,7 +333,6 @@ fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft
     val session = controller.session
     val lines = watch(controller) { it.session.chat.toList() }
     val talk = watch(controller) { it.session.canTalk() }
-    val mine = watch(controller) { it.session.isMyTurn() }
     val list = rememberLazyListState()
     var tooFast by remember { mutableStateOf(false) }
     val slide = remember { Slide() }
@@ -347,7 +348,7 @@ fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft
 
     Column(modifier.padding(horizontal = 6.dp).patch(Dye.KORA, Ink.Ivory, corner = 10.dp, inset = 6.dp).padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(notice, style = Type.Small, color = Ink.Iron, fontWeight = if (mine) FontWeight.Bold else null, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(notice, style = Type.Small, color = Ink.Iron, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(10.dp))
             LinkButton("Close", onClose, ink = Ink.Iron)
         }
@@ -398,7 +399,7 @@ fun ChatPanel(controller: GameController, notice: String, draft: String, onDraft
             Spacer(Modifier.width(10.dp))
             // There is nothing to send while nothing is written, so until then it is the microphone's place.
             if (empty) {
-                MicButton(controller, slide, ink = Ink.Ivory, cloth = Dye.TABLE_LIFT)
+                MicButton(controller, slide, edge = 24.dp, ink = Ink.Ivory, cloth = Dye.TABLE_LIFT)
             } else {
                 OtherButton("Send", onClick = send, modifier = Modifier.width(92.dp), enabled = talk && Chat.clean(draft) != null)
             }

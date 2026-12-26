@@ -9,8 +9,8 @@ nothing to host.
 - **Create game** makes an invite you send through any chat app.
 - **Join game** takes the invite a friend sent.
 - **Pass and play** puts two to four players on one phone. Lay it between you:
-  everyone has a die by their own corner, and the one whose turn it is lies in
-  the light.
+  everyone has a die by their own corner, and only the one whose turn it is has
+  it out.
 
 <table>
   <tr>
@@ -20,7 +20,7 @@ nothing to host.
   </tr>
   <tr>
     <td><img src="docs/screenshots/pass-and-play.webp" width="230" alt="Four players on one phone, each with a die by their corner"></td>
-    <td><img src="docs/screenshots/reactions.webp" width="230" alt="Four players each showing a face over their corner"></td>
+    <td><img src="docs/screenshots/reactions.webp" width="230" alt="Four players each showing an emoji over their corner"></td>
     <td><img src="docs/screenshots/chat.webp" width="230" alt="The chat open below the board"></td>
   </tr>
 </table>
@@ -82,7 +82,8 @@ there: it cannot be sent back.
 Phones need versions of the app that play by the same rules, which is any from
 0.2.0 on. If they differ, the game says so and does not start. Voice notes need
 0.5.0 on the phone that made the game, and an older app shows only that there
-was one.
+was one. Versions before 0.8.0 know six emoji as reactions. Any other reaches
+them as a chat message.
 
 ### Settings
 
@@ -91,8 +92,10 @@ first two:
 
 - **Game sounds** on or off.
 - **Play voice notes by themselves**, or let them wait to be tapped.
-- **Your lines**: the eight that open when you hold **Chat**, to change, remove
-  or add to.
+- **Your reactions**: the six emoji that open with **React**. Any emoji can take
+  the place of any of them, and choosing one that is already there swaps the two.
+- **Your lines**: the ones that open when you hold **Chat**, to change, remove or
+  add to, up to ten.
 - **New versions**: which one you have, and whether to look for newer ones.
 
 ### New versions

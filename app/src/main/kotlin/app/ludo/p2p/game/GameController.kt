@@ -32,7 +32,6 @@ import ludo.core.match.LocalSession
 import ludo.core.match.Rng
 import ludo.core.match.TableSession
 import ludo.core.net.ChatLine
-import ludo.core.net.Face
 import ludo.core.net.VoiceNote
 import ludo.core.rules.Effect
 import ludo.core.rules.GameState
@@ -56,8 +55,8 @@ class TestScript(val stopAt: Int, val players: Int, seed: Long) {
 /** Things worth a touch of the vibrator, each unlike the others. */
 enum class Feel { LANDED, CAPTURED, HOME, TURN }
 
-/** Something a player said, or a [face] they pulled, shown over their corner for [left] more nanoseconds. A [note] stays until it has been heard. */
-class Bubble(val text: String, val face: Face?, var left: Long, val note: ChatLine? = null)
+/** Something a player said, or the [emoji] they reacted with, shown over their corner for [left] more nanoseconds. A [note] stays until it has been heard. */
+class Bubble(val text: String, val emoji: String?, var left: Long, val note: ChatLine? = null)
 
 /** A word of help over the buttons, for [left] more nanoseconds. With [settings], tapping it opens the phone's settings for this app. */
 class Hint(val text: String, val settings: Boolean, var left: Long)
@@ -310,10 +309,10 @@ class GameController(
         revision++
     }
 
-    override fun onReacted(seat: Int, face: Face) {
-        bubbles[seat] = Bubble("", face, FACE_NANOS)
+    override fun onReacted(seat: Int, emoji: String) {
+        bubbles[seat] = Bubble("", emoji, FACE_NANOS)
         if (seat != session.mySeat) pop(Sound.FACE)
-        if (report) Log.i(TEST_TAG, "reacted seat=$seat face=$face")
+        if (report) Log.i(TEST_TAG, "reacted seat=$seat emoji=$emoji")
         revision++
     }
 

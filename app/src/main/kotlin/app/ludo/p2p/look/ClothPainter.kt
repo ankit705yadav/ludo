@@ -322,8 +322,9 @@ class ClothPainter(private val plan: ClothPlan, private val seats: Set<Int>, pri
 
     // --------------------------------------------------------------- the ends
 
-    /** One end of the cloth, with its border. */
+    /** One end of the cloth, with its border if there is room kept for one. */
     private fun end(bottom: Boolean) {
+        if (plan.strip <= 0f) return
         val y = if (bottom) plan.boardBottom + (ClothPlan.ROW + plan.strip / 2) * u else plan.boardTop - (ClothPlan.ROW + plan.strip / 2) * u
         val turn = if (bottom) 0f else PI.toFloat()
         Border(seed).sew(f, pad + plan.width / 2, pad + y, plan.width - 1.1f * u, plan.strip * u * 0.94f, turn, thread * 0.78f)

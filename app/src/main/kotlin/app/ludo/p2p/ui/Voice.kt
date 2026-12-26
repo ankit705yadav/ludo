@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -55,6 +57,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -76,9 +80,13 @@ class Slide {
  * The microphone. It is held while speaking; letting go sends, and sliding to
  * the left first throws it away. With a screen reader it is tapped to begin and
  * tapped again to send.
+ *
+ * It takes the room of the circle, but feels a finger well outside it: a thumb
+ * comes at it from the side and without looking. [edge] is how far it is to the
+ * edge of the screen, all of which is part of the button.
  */
 @Composable
-fun MicButton(controller: GameController, slide: Slide, modifier: Modifier = Modifier, ink: Color = Ink.Iron, cloth: Int = app.ludo.p2p.look.Dye.BLEACHED) {
+fun MicButton(controller: GameController, slide: Slide, edge: Dp, ink: Color = Ink.Iron, cloth: Int = app.ludo.p2p.look.Dye.BLEACHED) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val view = LocalView.current
@@ -106,14 +114,11 @@ fun MicButton(controller: GameController, slide: Slide, modifier: Modifier = Mod
     val can = watch(controller) { it.session.canTalk() }
     val recording = controller.recordingSince != 0L
     Box(
-        modifier
-            .size(52.dp)
-            .graphicsLayer {
-                scaleX = if (recording) 1.18f else 1f
-                scaleY = scaleX
-                alpha = if (can) 1f else 0.5f
+        Modifier
+            .layout { measurable, _ ->
+                val it = measurable.measure(Constraints.fixed((BESIDE + MIC + edge).roundToPx(), (MIC + ABOVE * 2).roundToPx()))
+                layout(MIC.roundToPx(), MIC.roundToPx()) { it.place(-BESIDE.roundToPx(), -ABOVE.roundToPx()) }
             }
-            .patch(cloth, ink, corner = 26.dp, inset = 5.dp)
             .clearAndSetSemantics {
                 role = Role.Button
                 contentDescription = if (recording) "Send the voice note" else "Record a voice note"
@@ -154,9 +159,26 @@ fun MicButton(controller: GameController, slide: Slide, modifier: Modifier = Mod
                     }
                 }
             },
-        contentAlignment = Alignment.Center,
-    ) { Canvas(Modifier.size(24.dp)) { microphone(ink) } }
+    ) {
+        Box(
+            Modifier
+                .offset(BESIDE, ABOVE)
+                .size(MIC)
+                .graphicsLayer {
+                    scaleX = if (recording) 1.15f else 1f
+                    scaleY = scaleX
+                    alpha = if (can) 1f else 0.5f
+                }
+                .patch(cloth, ink, corner = MIC / 2, inset = 5.dp),
+            contentAlignment = Alignment.Center,
+        ) { Canvas(Modifier.size(28.dp)) { microphone(ink) } }
+    }
 }
+
+/** The circle that is seen of the microphone, and how far beyond it a finger is felt. */
+private val MIC = 60.dp
+private val BESIDE = 14.dp
+private val ABOVE = 8.dp
 
 private fun DrawScope.microphone(ink: Color) {
     val u = size.width / 24f

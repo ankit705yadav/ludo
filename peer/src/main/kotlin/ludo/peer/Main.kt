@@ -12,7 +12,6 @@ import ludo.core.match.Rng
 import ludo.core.match.SavedTable
 import ludo.core.match.TableSession
 import ludo.core.net.ChatLine
-import ludo.core.net.Face
 import ludo.core.net.Protocol
 import ludo.core.rules.Effect
 import ludo.core.rules.GameState
@@ -81,7 +80,7 @@ fun main(args: Array<String>) {
             "say" -> player.speak(words.drop(1).joinToString(" "))
             // A file of AAC in ADTS frames, as VoiceNote describes it.
             "note" -> words.getOrNull(1)?.let(::File)?.takeIf { it.exists() }?.let { player.note(it.readBytes()) }
-            "react" -> words.getOrNull(1)?.toIntOrNull()?.let(Face.entries::getOrNull)?.let(player::react)
+            "react" -> words.getOrNull(1)?.let(player::react)
             "leave" -> {
                 player.leave()
                 Thread.sleep(2_000)
@@ -174,7 +173,7 @@ private class Player(
                 session.soundOf(line)?.let { say("noted seat=${line.seat} ms=${line.note} sum=${CRC32().apply { update(it) }.value}") }
             }
 
-            override fun onReacted(seat: Int, face: Face) = say("reacted seat=$seat face=$face")
+            override fun onReacted(seat: Int, emoji: String) = say("reacted seat=$seat emoji=$emoji")
             override fun onChanged() = report()
         }
         table.execute { transport.connect() }
@@ -185,7 +184,7 @@ private class Player(
 
     fun note(sound: ByteArray) = table.execute { if (!session.speak(sound)) say("not said") }
 
-    fun react(face: Face) = table.execute { if (!session.react(face)) say("not said") }
+    fun react(emoji: String) = table.execute { if (!session.react(emoji)) say("not said") }
 
     fun leave() = table.execute {
         guest?.leave()

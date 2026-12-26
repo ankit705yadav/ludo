@@ -3,7 +3,6 @@ package ludo.core.match
 import kotlinx.serialization.Serializable
 import ludo.core.dice.FairDice
 import ludo.core.net.ChatLine
-import ludo.core.net.Face
 import ludo.core.net.Protocol
 import ludo.core.net.StateDto
 import ludo.core.net.toDto
@@ -36,7 +35,7 @@ abstract class TableSession {
         /** Someone at the table spoke, this player included. */
         fun onSaid(line: ChatLine) {}
 
-        fun onReacted(seat: Int, face: Face) {}
+        fun onReacted(seat: Int, emoji: String) {}
 
         /** Anything at all may have changed: redraw. */
         fun onChanged() {}
@@ -98,7 +97,8 @@ abstract class TableSession {
     /** False if it was not sent: nothing in it, nobody to hear it, or too much at once. */
     open fun say(text: String): Boolean = false
 
-    open fun react(face: Face): Boolean = false
+    /** Show one [emoji], as [ludo.core.net.Emoji] knows it, over this player's corner on every phone. False if it was not sent. */
+    open fun react(emoji: String): Boolean = false
 
     /** Whether voice notes can be sent. False while [canTalk] is, and at a table whose host has an app too old for them. */
     open fun canSpeak(): Boolean = false

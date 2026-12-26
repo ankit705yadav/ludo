@@ -3,7 +3,7 @@ package ludo.core.match
 import ludo.core.dice.FairDice
 import ludo.core.net.Chat
 import ludo.core.net.ChatLine
-import ludo.core.net.Face
+import ludo.core.net.Emoji
 import ludo.core.net.HubTransport
 import ludo.core.net.Msg
 import ludo.core.net.Names
@@ -42,6 +42,8 @@ class HostSession(
     private val forgery: Forgery? = null,
     /** Only ever false in a test: an app from before voice notes. */
     private val voice: Boolean = true,
+    /** Only ever false in a test: an app from before 0.8.0. */
+    private val emoji: Boolean = true,
     private val clock: () -> Long = System::nanoTime,
 ) : TableSession(), HubTransport.Listener {
 
@@ -53,6 +55,9 @@ class HostSession(
 
         /** Their app can play voice notes. */
         var voice = false
+
+        /** Their app can show any emoji. */
+        var emoji = false
         val pieces = Pieces()
     }
 
@@ -148,9 +153,9 @@ class HostSession(
         return true
     }
 
-    override fun react(face: Face): Boolean {
-        if (!canTalk() || !myPace.take()) return false
-        spread(SEAT_HOST, face)
+    override fun react(emoji: String): Boolean {
+        if (!Emoji.isOne(emoji) || !canTalk() || !myPace.take()) return false
+        spread(SEAT_HOST, emoji)
         return true
     }
 
@@ -243,8 +248,8 @@ class HostSession(
             }
             is Msg.AskSay -> onSay(m, msg)
             is Msg.AskReact -> {
-                val face = Face.entries.getOrNull(msg.face)
-                if (face == null || state == null) refused++ else if (m.pace.take()) spread(m.seat, face)
+                val shown = Emoji.read(msg.face, if (emoji) msg.emoji else "")
+                if (shown == null || state == null) refused++ else if (m.pace.take()) spread(m.seat, shown)
             }
             is Msg.AskNote -> if (voice) onNote(m, msg) else refused++
             is Msg.AskFetch -> {
@@ -283,6 +288,7 @@ class HostSession(
         m.name = name
         m.here = true
         m.voice = msg.voice
+        m.emoji = msg.emoji
         if (s != null && msg.matchId == matchId && msg.seq == s.seq && msg.hash != s.hash()) repairs++
         save()
         sendFull(m)
@@ -379,9 +385,13 @@ class HostSession(
         listener?.onSaid(line)
     }
 
-    private fun spread(seat: Int, face: Face) {
-        tell(Msg.Reacted(seat, face.ordinal))
-        listener?.onReacted(seat, face)
+    private fun spread(seat: Int, emoji: String) {
+        val old = Emoji.OLD.indexOf(emoji)
+        val msg = Msg.Reacted(seat, old, emoji)
+        // An older app would show nothing for one it does not know, so there it is something said.
+        val words = Msg.Said(ChatLine(seat, Random.nextInt(), emoji))
+        for (m in guests()) sendTo(m, if (m.emoji || old >= 0) msg else words)
+        listener?.onReacted(seat, emoji)
     }
 
     private fun accuse(m: Member, what: String) {
@@ -503,7 +513,7 @@ class HostSession(
 
     private fun sendFull(m: Member) {
         val s = state
-        sendTo(m, Msg.Full(rulesVersion, matchId, m.seat, table(), s?.toDto(), s?.hash() ?: 0L, lines.toList(), voice))
+        sendTo(m, Msg.Full(rulesVersion, matchId, m.seat, table(), s?.toDto(), s?.hash() ?: 0L, lines.toList(), voice, emoji))
     }
 
     private fun save() {
